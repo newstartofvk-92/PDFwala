@@ -3,7 +3,6 @@ pluginManagement {
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
                 includeGroupByRegex("androidx.*")
             }
         }
@@ -24,4 +23,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "PDFwala"
 include(":app")
- 

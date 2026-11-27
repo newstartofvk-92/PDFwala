@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.pdfwala.di.AppContainer
 import com.example.pdfwala.presentation.home.HomeScreen
+import com.example.pdfwala.presentation.home.HomeViewModel
 import com.example.pdfwala.presentation.settings.SettingsScreen
 import com.example.pdfwala.presentation.settings.SettingsViewModel
 
@@ -29,7 +30,11 @@ fun NavGraph(
         modifier = modifier
     ) {
         composable(Screen.HOME) {
+            val homeViewModel: HomeViewModel = viewModel(
+                factory = HomeViewModel.factory(appContainer.pdfRepository)
+            )
             HomeScreen(
+                viewModel = homeViewModel,
                 onNavigateToSettings = { navController.navigate(Screen.SETTINGS) }
             )
         }

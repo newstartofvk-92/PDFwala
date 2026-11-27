@@ -1,21 +1,58 @@
 package com.example.pdfwala.presentation.home
 
-import androidx.compose.foundation.layout.Box
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaEmptyState
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
+import com.example.pdfwala.presentation.common.PdfDocumentCard
+import com.example.pdfwala.presentation.common.PdfFolderCard
+import com.example.pdfwala.presentation.theme.spacing
 
 @Composable
 fun HomeScreen(
+    viewModel: HomeViewModel,
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri?.let { viewModel.importSinglePdf(it) }
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        treeUri?.let { viewModel.scanFolder(it) }
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -29,20 +66,138 @@ fun HomeScreen(
             )
         }
     ) { paddingValues ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .padding(horizontal = MaterialTheme.spacing.default)
         ) {
-            PDFwalaEmptyState(
-                title = "Welcome to PDFwala",
-                message = "Foundation architecture, theme system, and navigation are successfully initialized.",
-                actionButton = {
-                    TextButton(onClick = onNavigateToSettings) {
-                        Text("Open Settings")
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+
+            // Search Bar
+            OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = viewModel::onSearchQueryChanged,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search PDFs by filename...") },
+                singleLine = true
+            )
+
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+
+            // Action Buttons
+            Row(modifier = Modifier.fillMaxWidth()) {
+                PDFwalaButton(
+                    onClick = { filePickerLauncher.launch(arrayOf("application/pdf")) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Select PDF")
+                }
+                Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
+                PDFwalaButton(
+                    onClick = { folderPickerLauncher.launch(null) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Scan Folder")
+                }
+            }
+
+            // Scanning indicator
+            if (uiState.isScanning) {
+                Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(MaterialTheme.spacing.small)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
+                    Spacer(modifier = Modifier.width(MaterialTheme.spacing.small))
+                    Text(
+                        text = "Scanning ${uiState.currentFolderName}... (${uiState.scannedCount} PDFs found)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
+
+            if (uiState.allDocuments.isEmpty() && uiState.savedFolders.isEmpty() && !uiState.isScanning) {
+                PDFwalaEmptyState(
+                    title = "No PDFs Found",
+                    message = "Tap 'Select PDF' to pick an individual document or 'Scan Folder' to index a folder.",
+                    actionButton = {
+                        PDFwalaButton(onClick = { folderPickerLauncher.launch(null) }) {
+                            Text("Scan PDF Folder")
+                        }
+                    }
+                )
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    // Saved Folders Section
+                    if (uiState.savedFolders.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Saved Folders",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(vertical = MaterialTheme.spacing.extraSmall)
+                            )
+                        }
+                        items(uiState.savedFolders, key = { it.uri }) { folder ->
+                            PdfFolderCard(
+                                folder = folder,
+                                onRescanFolder = { viewModel.rescanSavedFolder(folder.uri) },
+                                onRemoveFolder = { viewModel.removeSavedFolder(folder.uri) }
+                            )
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
+                        }
+                    }
+
+                    // Recent Documents Section
+                    if (uiState.recentDocuments.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Recent Documents",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(vertical = MaterialTheme.spacing.extraSmall)
+                            )
+                        }
+                        item {
+                            LazyRow {
+                                items(uiState.recentDocuments, key = { "recent_${it.uri}" }) { doc ->
+                                    PdfDocumentCard(
+                                        document = doc,
+                                        onClick = { viewModel.openDocument(doc.uri) },
+                                        modifier = Modifier.width(260.dp)
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
+                        }
+                    }
+
+                    // All Documents Section
+                    item {
+                        Text(
+                            text = if (uiState.searchQuery.isBlank()) "All Documents (${uiState.allDocuments.size})" else "Search Results (${uiState.allDocuments.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(vertical = MaterialTheme.spacing.extraSmall)
+                        )
+                    }
+
+                    items(uiState.allDocuments, key = { it.uri }) { doc ->
+                        PdfDocumentCard(
+                            document = doc,
+                            onClick = { viewModel.openDocument(doc.uri) }
+                        )
                     }
                 }
-            )
+            }
         }
     }
 }
