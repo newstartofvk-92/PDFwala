@@ -1,7 +1,9 @@
 package com.example.pdfwala.presentation.reader
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.pdfwala.data.reader.RenderResult
+import com.example.pdfwala.domain.model.PdfPageSelection
 import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaEmptyState
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
@@ -54,6 +63,7 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val selectionState by viewModel.selectionState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Scaffold(
@@ -145,6 +155,7 @@ fun ReaderScreen(
                         viewModel = viewModel,
                         state = state,
                         searchState = searchState,
+                        selectionState = selectionState,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -158,8 +169,10 @@ private fun ReaderContent(
     viewModel: ReaderViewModel,
     state: ReaderUiState.Ready,
     searchState: ReaderSearchState,
+    selectionState: ReaderSelectionState,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (state.initialPage - 1).coerceIn(0, state.totalPages - 1)
     )
@@ -213,17 +226,52 @@ private fun ReaderContent(
                 ) { pageIndex ->
                     val pageNumber = pageIndex + 1
                     PdfPageItem(
+                        pageIndex = pageIndex,
                         pageNumber = pageNumber,
                         targetWidthPx = targetWidthPx,
                         targetHeightPx = targetHeightPx,
+                        selection = if (selectionState.activeSelection?.pageIndex == pageIndex) selectionState.activeSelection else null,
                         onRenderPage = { width, height ->
                             viewModel.renderPage(pageNumber, width, height)
                         },
+                        onWordLongPress = { pIndex, xRatio, yRatio ->
+                            viewModel.onWordLongPress(context, pIndex, xRatio, yRatio)
+                        },
+                        onTapOutside = viewModel::onDismissSelection,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp)
                     )
                 }
+            }
+        }
+
+        if (selectionState.showCopyToolbar && selectionState.activeSelection != null) {
+            ContextualCopyToolbar(
+                onCopy = { viewModel.onCopyClick(context) },
+                onSelectAll = { viewModel.onSelectAllClick(context) },
+                onDismiss = viewModel::onDismissSelection,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp)
+            )
+        }
+
+        val feedbackMsg = selectionState.copyFeedbackMessage
+        if (feedbackMsg != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.8f),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 64.dp)
+            ) {
+                Text(
+                    text = feedbackMsg,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
 
@@ -239,10 +287,14 @@ private fun ReaderContent(
 
 @Composable
 private fun PdfPageItem(
+    pageIndex: Int,
     pageNumber: Int,
     targetWidthPx: Int,
     targetHeightPx: Int,
+    selection: PdfPageSelection?,
     onRenderPage: suspend (Int, Int) -> RenderResult,
+    onWordLongPress: (Int, Float, Float) -> Unit,
+    onTapOutside: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val renderResult by produceState<RenderResult?>(initialValue = null, key1 = pageNumber) {
@@ -255,7 +307,19 @@ private fun PdfPageItem(
         modifier = modifier
             .fillMaxWidth()
             .height(defaultHeightDp)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .pointerInput(pageIndex) {
+                detectTapGestures(
+                    onLongPress = { touchOffset ->
+                        val xRatio = (touchOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val yRatio = (touchOffset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                        onWordLongPress(pageIndex, xRatio, yRatio)
+                    },
+                    onTap = {
+                        onTapOutside()
+                    }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         when (val result = renderResult) {
@@ -266,6 +330,27 @@ private fun PdfPageItem(
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                if (selection != null && selection.selectionBounds.isNotEmpty()) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val canvasW = size.width
+                        val canvasH = size.height
+                        val highlightColor = Color.Yellow.copy(alpha = 0.35f)
+
+                        for (rect in selection.selectionBounds) {
+                            val left = rect.leftRatio * canvasW
+                            val top = rect.topRatio * canvasH
+                            val right = rect.rightRatio * canvasW
+                            val bottom = rect.bottomRatio * canvasH
+
+                            drawRect(
+                                color = highlightColor,
+                                topLeft = Offset(left, top),
+                                size = Size(right - left, bottom - top)
+                            )
+                        }
+                    }
+                }
             }
             is RenderResult.Error -> {
                 Text(

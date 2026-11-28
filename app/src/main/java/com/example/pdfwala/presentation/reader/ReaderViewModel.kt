@@ -1,20 +1,26 @@
 package com.example.pdfwala.presentation.reader
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.pdfwala.data.reader.PdfBoxSearchEngine
+import com.example.pdfwala.data.reader.PdfBoxTextSelectionEngine
 import com.example.pdfwala.data.reader.PdfRenderEngine
 import com.example.pdfwala.data.reader.PdfSearchEngine
+import com.example.pdfwala.data.reader.PdfTextSelectionEngine
 import com.example.pdfwala.data.reader.RenderResult
 import com.example.pdfwala.domain.model.PdfSearchResult
 import com.example.pdfwala.domain.repository.PdfRepository
+import com.example.pdfwala.domain.usecase.HitTestWordUseCase
 import com.example.pdfwala.domain.usecase.OpenPdfReaderUseCase
 import com.example.pdfwala.domain.usecase.ReaderOpenResult
 import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import com.example.pdfwala.domain.usecase.SearchPdfTextUseCase
+import com.example.pdfwala.domain.usecase.SelectTextRangeUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +28,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +45,8 @@ class ReaderViewModel(
     private val renderPdfPageUseCase: RenderPdfPageUseCase,
     private val saveReadingPageUseCase: SaveReadingPageUseCase,
     private val searchPdfTextUseCase: SearchPdfTextUseCase = SearchPdfTextUseCase(PdfBoxSearchEngine()),
+    private val hitTestWordUseCase: HitTestWordUseCase = HitTestWordUseCase(PdfBoxTextSelectionEngine()),
+    private val selectTextRangeUseCase: SelectTextRangeUseCase = SelectTextRangeUseCase(PdfBoxTextSelectionEngine()),
     private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : ViewModel() {
 
@@ -49,6 +58,9 @@ class ReaderViewModel(
 
     private val _searchState = MutableStateFlow(ReaderSearchState())
     val searchState: StateFlow<ReaderSearchState> = _searchState.asStateFlow()
+
+    private val _selectionState = MutableStateFlow(ReaderSelectionState())
+    val selectionState: StateFlow<ReaderSelectionState> = _selectionState.asStateFlow()
 
     private var activeDocumentUri: String? = null
     private var pageSaveJob: Job? = null
@@ -80,6 +92,7 @@ class ReaderViewModel(
         viewModelScope.launch {
             _uiState.value = ReaderUiState.Loading
             activeDocumentUri = documentUri
+            _selectionState.value = ReaderSelectionState()
 
             val result = openPdfReaderUseCase(context, renderEngine, documentUri, password)
             when (result) {
@@ -103,6 +116,72 @@ class ReaderViewModel(
                 }
             }
         }
+    }
+
+    fun onWordLongPress(
+        context: Context,
+        pageIndex: Int,
+        xRatio: Float,
+        yRatio: Float,
+        password: String? = null
+    ) {
+        val uri = activeDocumentUri ?: return
+        viewModelScope.launch {
+            val selection = hitTestWordUseCase(context, uri, pageIndex, xRatio, yRatio, password)
+            if (selection != null) {
+                _selectionState.value = ReaderSelectionState(
+                    activeSelection = selection,
+                    showCopyToolbar = true
+                )
+            }
+        }
+    }
+
+    fun onSelectAllClick(
+        context: Context,
+        password: String? = null
+    ) {
+        val uri = activeDocumentUri ?: return
+        val currentSelection = _selectionState.value.activeSelection ?: return
+        viewModelScope.launch {
+            val fullPageSelection = selectTextRangeUseCase(
+                context = context,
+                documentUri = uri,
+                pageIndex = currentSelection.pageIndex,
+                startOffset = 0,
+                endOffset = Int.MAX_VALUE,
+                password = password
+            )
+            if (fullPageSelection != null) {
+                _selectionState.value = _selectionState.value.copy(
+                    activeSelection = fullPageSelection,
+                    showCopyToolbar = true
+                )
+            }
+        }
+    }
+
+    fun onCopyClick(context: Context) {
+        val selection = _selectionState.value.activeSelection ?: return
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("PDF Text", selection.selectedText)
+            clipboard.setPrimaryClip(clip)
+            _selectionState.value = _selectionState.value.copy(
+                showCopyToolbar = false,
+                copyFeedbackMessage = "Copied to clipboard"
+            )
+            viewModelScope.launch {
+                delay(2000L)
+                _selectionState.value = ReaderSelectionState()
+            }
+        } catch (_: Exception) {
+            onDismissSelection()
+        }
+    }
+
+    fun onDismissSelection() {
+        _selectionState.value = ReaderSelectionState()
     }
 
     fun toggleSearch() {
@@ -211,6 +290,7 @@ class ReaderViewModel(
         activeSearchJob?.cancel()
         activeSearchJob = null
         _searchState.value = ReaderSearchState()
+        _selectionState.value = ReaderSelectionState()
         performFinalSaveAndCleanup(destroyEngine = false)
     }
 
@@ -220,6 +300,7 @@ class ReaderViewModel(
         activeSearchJob?.cancel()
         activeSearchJob = null
         _searchState.value = ReaderSearchState()
+        _selectionState.value = ReaderSelectionState()
         performFinalSaveAndCleanup(destroyEngine = true)
     }
 
@@ -255,6 +336,7 @@ class ReaderViewModel(
             renderEngine: PdfRenderEngine,
             pdfRepository: PdfRepository,
             searchEngine: PdfSearchEngine = PdfBoxSearchEngine(),
+            selectionEngine: PdfTextSelectionEngine = PdfBoxTextSelectionEngine(),
             applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -265,6 +347,8 @@ class ReaderViewModel(
                     renderPdfPageUseCase = RenderPdfPageUseCase(),
                     saveReadingPageUseCase = SaveReadingPageUseCase(pdfRepository),
                     searchPdfTextUseCase = SearchPdfTextUseCase(searchEngine),
+                    hitTestWordUseCase = HitTestWordUseCase(selectionEngine),
+                    selectTextRangeUseCase = SelectTextRangeUseCase(selectionEngine),
                     applicationScope = applicationScope
                 ) as T
             }
