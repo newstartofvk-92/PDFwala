@@ -37,6 +37,7 @@ import com.example.pdfwala.presentation.theme.spacing
 fun HomeScreen(
     viewModel: HomeViewModel,
     onNavigateToSettings: () -> Unit,
+    onNavigateToReader: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -169,7 +170,7 @@ fun HomeScreen(
                                 items(uiState.recentDocuments, key = { "recent_${it.uri}" }) { doc ->
                                     PdfDocumentCard(
                                         document = doc,
-                                        onClick = { viewModel.openDocument(doc.uri) },
+                                        onClick = { onNavigateToReader(doc.uri) },
                                         modifier = Modifier.width(260.dp)
                                     )
                                 }
@@ -193,7 +194,7 @@ fun HomeScreen(
                     items(uiState.allDocuments, key = { it.uri }) { doc ->
                         PdfDocumentCard(
                             document = doc,
-                            onClick = { viewModel.openDocument(doc.uri) }
+                            onClick = { onNavigateToReader(doc.uri) }
                         )
                     }
                 }
