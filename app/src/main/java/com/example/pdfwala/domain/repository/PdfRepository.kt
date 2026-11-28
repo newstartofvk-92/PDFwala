@@ -13,6 +13,8 @@ interface PdfRepository {
     suspend fun importSinglePdf(uri: Uri): PdfDocument?
     fun scanFolder(treeUri: Uri): Flow<Pair<Int, String>>
     suspend fun rescanSavedFolder(folderUri: Uri): Int
+    suspend fun getDocumentMetadata(uri: String): PdfDocument?
+    suspend fun markDocumentOpened(uri: String, timestamp: Long)
     suspend fun openDocument(uri: String): PdfDocument?
     suspend fun updateReadingPage(uri: String, page: Int)
     suspend fun removeFolder(folderUri: String)

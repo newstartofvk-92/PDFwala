@@ -10,15 +10,23 @@ import com.example.pdfwala.data.repository.ThemePreferencesRepositoryImpl
 import com.example.pdfwala.data.storage.SafDocumentScanner
 import com.example.pdfwala.domain.repository.AppSettingsRepository
 import com.example.pdfwala.domain.repository.PdfRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_preferences")
 
 interface AppContainer {
     val appSettingsRepository: AppSettingsRepository
     val pdfRepository: PdfRepository
+    val applicationScope: CoroutineScope
 }
 
 class DefaultAppContainer(private val context: Context) : AppContainer {
+
+    override val applicationScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 
     private val database: PdfDatabase by lazy {
         PdfDatabase.getDatabase(context.applicationContext)

@@ -72,6 +72,19 @@ class FakePdfRepository : PdfRepository {
         return 1
     }
 
+    override suspend fun getDocumentMetadata(uri: String): PdfDocument? {
+        return documents.value.find { it.uri == uri }
+    }
+
+    override suspend fun markDocumentOpened(uri: String, timestamp: Long) {
+        val list = documents.value.toMutableList()
+        val index = list.indexOfFirst { it.uri == uri }
+        if (index >= 0) {
+            list[index] = list[index].copy(lastOpenedTimestamp = timestamp)
+            documents.value = list
+        }
+    }
+
     override suspend fun openDocument(uri: String): PdfDocument? {
         val now = System.currentTimeMillis()
         val list = documents.value.toMutableList()

@@ -105,22 +105,31 @@ class PdfRepositoryImpl(
         totalScanned
     }
 
-    override suspend fun openDocument(uri: String): PdfDocument? = withContext(Dispatchers.IO) {
+    override suspend fun getDocumentMetadata(uri: String): PdfDocument? = withContext(Dispatchers.IO) {
         val existing = documentDao.getDocumentByUri(uri)
-        val now = System.currentTimeMillis()
         if (existing != null) {
-            val updatedPage = existing.lastReadingPage
-            documentDao.updateOpenedProgress(uri, updatedPage, now)
-            existing.copy(lastOpenedTimestamp = now).toDomainModel()
+            existing.toDomainModel()
         } else {
             val parsedUri = Uri.parse(uri)
             val metadata = safScanner.querySinglePdfMetadata(parsedUri)
             if (metadata != null) {
-                val openedDoc = metadata.copy(lastOpenedTimestamp = now, isIndividuallyImported = true)
-                documentDao.upsertPreservingProgress(listOf(openedDoc.toEntity()))
-                openedDoc
+                documentDao.upsertPreservingProgress(listOf(metadata.toEntity()))
+                metadata
             } else null
         }
+    }
+
+    override suspend fun markDocumentOpened(uri: String, timestamp: Long) = withContext(Dispatchers.IO) {
+        documentDao.updateLastOpenedTimestamp(uri, timestamp)
+    }
+
+    override suspend fun openDocument(uri: String): PdfDocument? = withContext(Dispatchers.IO) {
+        val doc = getDocumentMetadata(uri)
+        if (doc != null) {
+            val now = System.currentTimeMillis()
+            markDocumentOpened(uri, now)
+            doc.copy(lastOpenedTimestamp = now)
+        } else null
     }
 
     override suspend fun updateReadingPage(uri: String, page: Int) = withContext(Dispatchers.IO) {

@@ -73,6 +73,9 @@ interface PdfDocumentDao {
     @Query("UPDATE pdf_documents SET lastOpenedTimestamp = :timestamp, lastReadingPage = :page WHERE uri = :uri")
     suspend fun updateOpenedProgress(uri: String, page: Int, timestamp: Long)
 
+    @Query("UPDATE pdf_documents SET lastOpenedTimestamp = :timestamp WHERE uri = :uri")
+    suspend fun updateLastOpenedTimestamp(uri: String, timestamp: Long)
+
     @Query("UPDATE pdf_documents SET lastReadingPage = :page WHERE uri = :uri")
     suspend fun updateReadingPage(uri: String, page: Int)
 
