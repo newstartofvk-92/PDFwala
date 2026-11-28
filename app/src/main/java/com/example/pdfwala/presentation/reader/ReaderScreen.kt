@@ -43,6 +43,8 @@ import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaEmptyState
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
 import com.example.pdfwala.presentation.common.ZoomableBox
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
 
 @Composable
 fun ReaderScreen(
@@ -51,28 +53,54 @@ fun ReaderScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Scaffold(
         modifier = modifier,
         topBar = {
-            PDFwalaTopBar(
-                title = when (val state = uiState) {
-                    is ReaderUiState.Ready -> state.document.filename
-                    else -> "PDF Reader"
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        viewModel.closeReader()
-                        onNavigateBack()
-                    }) {
-                        Text(
-                            text = "←",
-                            style = MaterialTheme.typography.titleLarge
-                        )
+            if (searchState.isSearchActive) {
+                ReaderSearchBar(
+                    query = searchState.query,
+                    onQueryChanged = { query ->
+                        viewModel.onSearchQueryChanged(context, query)
+                    },
+                    onNextMatch = viewModel::onNextMatchClick,
+                    onPrevMatch = viewModel::onPrevMatchClick,
+                    onCloseSearch = viewModel::onClearSearchClick,
+                    currentMatchIndex = searchState.searchResult?.currentMatchIndex ?: 0,
+                    totalMatches = searchState.searchResult?.totalMatches ?: 0,
+                    isSearching = searchState.isSearching
+                )
+            } else {
+                PDFwalaTopBar(
+                    title = when (val state = uiState) {
+                        is ReaderUiState.Ready -> state.document.filename
+                        else -> "PDF Reader"
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            viewModel.closeReader()
+                            onNavigateBack()
+                        }) {
+                            Text(
+                                text = "←",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                    },
+                    actions = {
+                        if (uiState is ReaderUiState.Ready) {
+                            IconButton(onClick = viewModel::toggleSearch) {
+                                Text(
+                                    text = "🔍",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     ) { paddingValues ->
         Box(
@@ -116,6 +144,7 @@ fun ReaderScreen(
                     ReaderContent(
                         viewModel = viewModel,
                         state = state,
+                        searchState = searchState,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -128,6 +157,7 @@ fun ReaderScreen(
 private fun ReaderContent(
     viewModel: ReaderViewModel,
     state: ReaderUiState.Ready,
+    searchState: ReaderSearchState,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState(
@@ -135,10 +165,34 @@ private fun ReaderContent(
     )
 
     LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { firstIndex ->
-                viewModel.onPageVisible(firstIndex + 1)
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
+                listState.firstVisibleItemIndex + 1
+            } else {
+                val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+                val centerItem = visibleItems.firstOrNull { item ->
+                    viewportCenter in item.offset..(item.offset + item.size)
+                } ?: visibleItems.minByOrNull { item ->
+                    val itemCenter = item.offset + item.size / 2
+                    abs(itemCenter - viewportCenter)
+                }
+                if (centerItem != null) centerItem.index + 1 else listState.firstVisibleItemIndex + 1
             }
+        }
+            .distinctUntilChanged()
+            .collect { pageNumber ->
+                viewModel.onPageVisible(pageNumber)
+            }
+    }
+
+    LaunchedEffect(searchState.searchResult?.currentMatchIndex) {
+        val result = searchState.searchResult
+        if (result != null && result.matches.isNotEmpty() && result.currentMatchIndex in 1..result.totalMatches) {
+            val targetMatch = result.matches[result.currentMatchIndex - 1]
+            listState.scrollToItem(targetMatch.pageIndex)
+        }
     }
 
     val configuration = LocalConfiguration.current

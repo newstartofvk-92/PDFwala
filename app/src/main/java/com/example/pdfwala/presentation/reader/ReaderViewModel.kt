@@ -4,13 +4,17 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.pdfwala.data.reader.PdfBoxSearchEngine
 import com.example.pdfwala.data.reader.PdfRenderEngine
+import com.example.pdfwala.data.reader.PdfSearchEngine
 import com.example.pdfwala.data.reader.RenderResult
+import com.example.pdfwala.domain.model.PdfSearchResult
 import com.example.pdfwala.domain.repository.PdfRepository
 import com.example.pdfwala.domain.usecase.OpenPdfReaderUseCase
 import com.example.pdfwala.domain.usecase.ReaderOpenResult
 import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
+import com.example.pdfwala.domain.usecase.SearchPdfTextUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,6 +37,7 @@ class ReaderViewModel(
     private val openPdfReaderUseCase: OpenPdfReaderUseCase,
     private val renderPdfPageUseCase: RenderPdfPageUseCase,
     private val saveReadingPageUseCase: SaveReadingPageUseCase,
+    private val searchPdfTextUseCase: SearchPdfTextUseCase = SearchPdfTextUseCase(PdfBoxSearchEngine()),
     private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : ViewModel() {
 
@@ -42,8 +47,13 @@ class ReaderViewModel(
     private val _currentPage = MutableStateFlow(1)
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
 
+    private val _searchState = MutableStateFlow(ReaderSearchState())
+    val searchState: StateFlow<ReaderSearchState> = _searchState.asStateFlow()
+
     private var activeDocumentUri: String? = null
     private var pageSaveJob: Job? = null
+    private var activeSearchJob: Job? = null
+    private var searchSessionId: Long = 0L
     private val cleanupMutex = Mutex()
 
     init {
@@ -95,6 +105,84 @@ class ReaderViewModel(
         }
     }
 
+    fun toggleSearch() {
+        val current = _searchState.value
+        if (current.isSearchActive) {
+            onClearSearchClick()
+        } else {
+            _searchState.value = current.copy(isSearchActive = true)
+        }
+    }
+
+    fun onSearchQueryChanged(context: Context, query: String, password: String? = null) {
+        val currentSearch = _searchState.value
+        if (query == currentSearch.query && (currentSearch.searchResult != null || currentSearch.isSearching)) {
+            return
+        }
+
+        activeSearchJob?.cancel()
+        val uri = activeDocumentUri ?: return
+        val currentSessionId = ++searchSessionId
+        val trimmed = query.trim()
+
+        if (trimmed.isBlank()) {
+            _searchState.value = ReaderSearchState(isSearchActive = true, query = query)
+            return
+        }
+
+        _searchState.value = currentSearch.copy(
+            isSearchActive = true,
+            query = query,
+            isSearching = true
+        )
+
+        activeSearchJob = viewModelScope.launch {
+            try {
+                val result = searchPdfTextUseCase(context, uri, trimmed, password)
+                if (_searchState.value.isSearchActive && currentSessionId == searchSessionId) {
+                    _searchState.value = _searchState.value.copy(
+                        isSearching = false,
+                        searchResult = result
+                    )
+                }
+            } catch (_: Exception) {
+                if (_searchState.value.isSearchActive && currentSessionId == searchSessionId) {
+                    _searchState.value = _searchState.value.copy(
+                        isSearching = false,
+                        searchResult = PdfSearchResult(query, 0, emptyList(), 0)
+                    )
+                }
+            }
+        }
+    }
+
+    fun onNextMatchClick() {
+        val result = _searchState.value.searchResult ?: return
+        if (result.matches.isEmpty()) return
+
+        val nextIndex = if (result.currentMatchIndex >= result.totalMatches) 1 else result.currentMatchIndex + 1
+        _searchState.value = _searchState.value.copy(
+            searchResult = result.copy(currentMatchIndex = nextIndex)
+        )
+    }
+
+    fun onPrevMatchClick() {
+        val result = _searchState.value.searchResult ?: return
+        if (result.matches.isEmpty()) return
+
+        val prevIndex = if (result.currentMatchIndex <= 1) result.totalMatches else result.currentMatchIndex - 1
+        _searchState.value = _searchState.value.copy(
+            searchResult = result.copy(currentMatchIndex = prevIndex)
+        )
+    }
+
+    fun onClearSearchClick() {
+        searchSessionId++
+        activeSearchJob?.cancel()
+        activeSearchJob = null
+        _searchState.value = ReaderSearchState()
+    }
+
     fun onPageVisible(pageIndex: Int) {
         if (pageIndex < 1) return
         val currentState = _uiState.value
@@ -119,11 +207,19 @@ class ReaderViewModel(
     }
 
     fun closeReader() {
+        searchSessionId++
+        activeSearchJob?.cancel()
+        activeSearchJob = null
+        _searchState.value = ReaderSearchState()
         performFinalSaveAndCleanup(destroyEngine = false)
     }
 
     override fun onCleared() {
         super.onCleared()
+        searchSessionId++
+        activeSearchJob?.cancel()
+        activeSearchJob = null
+        _searchState.value = ReaderSearchState()
         performFinalSaveAndCleanup(destroyEngine = true)
     }
 
@@ -158,6 +254,7 @@ class ReaderViewModel(
         fun factory(
             renderEngine: PdfRenderEngine,
             pdfRepository: PdfRepository,
+            searchEngine: PdfSearchEngine = PdfBoxSearchEngine(),
             applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -167,6 +264,7 @@ class ReaderViewModel(
                     openPdfReaderUseCase = OpenPdfReaderUseCase(pdfRepository),
                     renderPdfPageUseCase = RenderPdfPageUseCase(),
                     saveReadingPageUseCase = SaveReadingPageUseCase(pdfRepository),
+                    searchPdfTextUseCase = SearchPdfTextUseCase(searchEngine),
                     applicationScope = applicationScope
                 ) as T
             }
