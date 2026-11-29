@@ -3,11 +3,18 @@ package com.example.pdfwala.presentation.reader
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.example.pdfwala.data.FakeBookmarkRepository
 import com.example.pdfwala.data.FakePdfRepository
 import com.example.pdfwala.data.reader.PdfRenderEngine
+import com.example.pdfwala.domain.model.PdfBookmark
+import com.example.pdfwala.domain.repository.BookmarkRepository
 import com.example.pdfwala.domain.repository.PdfRepository
+import com.example.pdfwala.domain.usecase.AddBookmarkUseCase
+import com.example.pdfwala.domain.usecase.GetBookmarksForDocumentUseCase
+import com.example.pdfwala.domain.usecase.IsPageBookmarkedUseCase
 import com.example.pdfwala.domain.usecase.OpenPdfReaderUseCase
 import com.example.pdfwala.domain.usecase.ReaderOpenResult
+import com.example.pdfwala.domain.usecase.RemoveBookmarkUseCase
 import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +30,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,6 +58,18 @@ class FakeOpenPdfReaderUseCase(private val repository: PdfRepository) : OpenPdfR
 open class ThrowingSaveReadingPageUseCase(repository: PdfRepository) : SaveReadingPageUseCase(repository) {
     override suspend fun invoke(documentUri: String, pageIndex: Int) {
         throw RuntimeException("Database error during page save")
+    }
+}
+
+class ThrowingAddBookmarkUseCase(repository: BookmarkRepository) : AddBookmarkUseCase(repository) {
+    override suspend fun invoke(bookmark: PdfBookmark): Long {
+        throw RuntimeException("Database exception on bookmark insert")
+    }
+}
+
+class ThrowingRemoveBookmarkUseCase(repository: BookmarkRepository) : RemoveBookmarkUseCase(repository) {
+    override suspend fun invoke(documentUri: String, pageNumber: Int) {
+        throw RuntimeException("Database exception on bookmark remove")
     }
 }
 
@@ -246,5 +266,153 @@ class ReaderViewModelTest {
             attempts++
         }
         assertTrue(renderEngine.destroyed)
+    }
+
+    @Test
+    fun toggleCurrentPageBookmark_togglesBookmarkState() = runTest {
+        val fakeBookmarkRepo = FakeBookmarkRepository()
+        val bookmarkViewModel = ReaderViewModel(
+            renderEngine = renderEngine,
+            openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
+            renderPdfPageUseCase = RenderPdfPageUseCase(),
+            saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
+            isPageBookmarkedUseCase = IsPageBookmarkedUseCase(fakeBookmarkRepo),
+            addBookmarkUseCase = AddBookmarkUseCase(fakeBookmarkRepo),
+            removeBookmarkUseCase = RemoveBookmarkUseCase(fakeBookmarkRepo),
+            applicationScope = CoroutineScope(testDispatcher)
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            bookmarkViewModel.isCurrentPageBookmarked.collect {}
+        }
+        fakeRepository.importSinglePdf(Uri.parse("content://pdf/sample.pdf"))
+
+        bookmarkViewModel.openDocument(context, "content://pdf/sample.pdf")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(bookmarkViewModel.isCurrentPageBookmarked.value)
+
+        bookmarkViewModel.toggleCurrentPageBookmark()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(bookmarkViewModel.isCurrentPageBookmarked.value)
+
+        bookmarkViewModel.toggleCurrentPageBookmark()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(bookmarkViewModel.isCurrentPageBookmarked.value)
+    }
+
+    @Test
+    fun bookmarkState_updatesAutomatically_whenPageChanges() = runTest {
+        val fakeBookmarkRepo = FakeBookmarkRepository()
+        val bookmarkViewModel = ReaderViewModel(
+            renderEngine = renderEngine,
+            openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
+            renderPdfPageUseCase = RenderPdfPageUseCase(),
+            saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
+            isPageBookmarkedUseCase = IsPageBookmarkedUseCase(fakeBookmarkRepo),
+            addBookmarkUseCase = AddBookmarkUseCase(fakeBookmarkRepo),
+            removeBookmarkUseCase = RemoveBookmarkUseCase(fakeBookmarkRepo),
+            applicationScope = CoroutineScope(testDispatcher)
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            bookmarkViewModel.isCurrentPageBookmarked.collect {}
+        }
+        fakeRepository.importSinglePdf(Uri.parse("content://pdf/sample.pdf"))
+
+        bookmarkViewModel.openDocument(context, "content://pdf/sample.pdf")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        fakeBookmarkRepo.addBookmark(PdfBookmark(documentUri = "content://pdf/sample.pdf", pageNumber = 5))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(bookmarkViewModel.isCurrentPageBookmarked.value)
+
+        bookmarkViewModel.onPageVisible(5)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(bookmarkViewModel.isCurrentPageBookmarked.value)
+
+        bookmarkViewModel.onPageVisible(6)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(bookmarkViewModel.isCurrentPageBookmarked.value)
+    }
+
+    @Test
+    fun documentBookmarks_observesBookmarksForActiveDocument_andUpdatesWhenRemoved() = runTest {
+        val fakeBookmarkRepo = FakeBookmarkRepository()
+        val bookmarkViewModel = ReaderViewModel(
+            renderEngine = renderEngine,
+            openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
+            renderPdfPageUseCase = RenderPdfPageUseCase(),
+            saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
+            isPageBookmarkedUseCase = IsPageBookmarkedUseCase(fakeBookmarkRepo),
+            addBookmarkUseCase = AddBookmarkUseCase(fakeBookmarkRepo),
+            removeBookmarkUseCase = RemoveBookmarkUseCase(fakeBookmarkRepo),
+            getBookmarksForDocumentUseCase = GetBookmarksForDocumentUseCase(fakeBookmarkRepo),
+            applicationScope = CoroutineScope(testDispatcher)
+        )
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            bookmarkViewModel.documentBookmarks.collect {}
+        }
+        fakeRepository.importSinglePdf(Uri.parse("content://pdf/sample.pdf"))
+
+        bookmarkViewModel.openDocument(context, "content://pdf/sample.pdf")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(bookmarkViewModel.documentBookmarks.value.isEmpty())
+
+        bookmarkViewModel.toggleCurrentPageBookmark()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val list = bookmarkViewModel.documentBookmarks.value
+        assertEquals(1, list.size)
+        assertEquals(1, list[0].pageNumber)
+
+        bookmarkViewModel.removeBookmark(list[0])
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(bookmarkViewModel.documentBookmarks.value.isEmpty())
+    }
+
+    @Test
+    fun toggleBookmarksSheet_showsAndDismissesSheet() = runTest {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.showBookmarksSheet.collect {}
+        }
+
+        assertFalse(viewModel.showBookmarksSheet.value)
+
+        viewModel.toggleBookmarksSheet()
+        assertTrue(viewModel.showBookmarksSheet.value)
+
+        viewModel.dismissBookmarksSheet()
+        assertFalse(viewModel.showBookmarksSheet.value)
+    }
+
+    @Test
+    fun removeBookmark_throwsException_handledGracefullyWithoutCrash() = runTest {
+        val fakeBookmarkRepo = FakeBookmarkRepository()
+        val throwingViewModel = ReaderViewModel(
+            renderEngine = renderEngine,
+            openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
+            renderPdfPageUseCase = RenderPdfPageUseCase(),
+            saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
+            removeBookmarkUseCase = ThrowingRemoveBookmarkUseCase(fakeBookmarkRepo),
+            applicationScope = CoroutineScope(testDispatcher)
+        )
+
+        fakeRepository.importSinglePdf(Uri.parse("content://pdf/sample.pdf"))
+        throwingViewModel.openDocument(context, "content://pdf/sample.pdf")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val bookmark = PdfBookmark(documentUri = "content://pdf/sample.pdf", pageNumber = 2)
+        // Calling removeBookmark handles exception gracefully without throwing/crashing
+        throwingViewModel.removeBookmark(bookmark)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(ReaderUiState.Ready::class, throwingViewModel.uiState.value::class)
     }
 }

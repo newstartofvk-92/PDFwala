@@ -71,6 +71,7 @@ fun NavGraph(
                 factory = ReaderViewModel.factory(
                     renderEngine = renderEngine,
                     pdfRepository = appContainer.pdfRepository,
+                    bookmarkRepository = appContainer.bookmarkRepository,
                     applicationScope = appContainer.applicationScope
                 )
             )

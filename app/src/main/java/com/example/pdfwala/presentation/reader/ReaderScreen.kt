@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import com.example.pdfwala.presentation.common.PDFwalaEmptyState
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
 import com.example.pdfwala.presentation.common.ZoomableBox
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -54,6 +56,9 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val isBookmarked by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
+    val showBookmarksSheet by viewModel.showBookmarksSheet.collectAsStateWithLifecycle()
+    val documentBookmarks by viewModel.documentBookmarks.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Scaffold(
@@ -91,6 +96,18 @@ fun ReaderScreen(
                     },
                     actions = {
                         if (uiState is ReaderUiState.Ready) {
+                            IconButton(onClick = viewModel::toggleCurrentPageBookmark) {
+                                Text(
+                                    text = if (isBookmarked) "🔖" else "📑",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            IconButton(onClick = viewModel::toggleBookmarksSheet) {
+                                Text(
+                                    text = "📋",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
                             IconButton(onClick = viewModel::toggleSearch) {
                                 Text(
                                     text = "🔍",
@@ -145,6 +162,8 @@ fun ReaderScreen(
                         viewModel = viewModel,
                         state = state,
                         searchState = searchState,
+                        showBookmarksSheet = showBookmarksSheet,
+                        documentBookmarks = documentBookmarks,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -158,8 +177,11 @@ private fun ReaderContent(
     viewModel: ReaderViewModel,
     state: ReaderUiState.Ready,
     searchState: ReaderSearchState,
+    showBookmarksSheet: Boolean,
+    documentBookmarks: List<com.example.pdfwala.domain.model.PdfBookmark>,
     modifier: Modifier = Modifier
 ) {
+    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (state.initialPage - 1).coerceIn(0, state.totalPages - 1)
     )
@@ -234,6 +256,23 @@ private fun ReaderContent(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 16.dp)
         )
+
+        if (showBookmarksSheet) {
+            PdfBookmarkListSheet(
+                bookmarks = documentBookmarks,
+                onBookmarkSelected = { bookmark ->
+                    viewModel.dismissBookmarksSheet()
+                    val targetIndex = (bookmark.pageNumber - 1).coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
+                    coroutineScope.launch {
+                        listState.scrollToItem(targetIndex)
+                    }
+                },
+                onRemoveBookmark = { bookmark ->
+                    viewModel.removeBookmark(bookmark)
+                },
+                onDismiss = viewModel::dismissBookmarksSheet
+            )
+        }
     }
 }
 

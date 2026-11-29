@@ -5,10 +5,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.pdfwala.data.local.db.PdfDatabase
+import com.example.pdfwala.data.repository.BookmarkRepositoryImpl
 import com.example.pdfwala.data.repository.PdfRepositoryImpl
 import com.example.pdfwala.data.repository.ThemePreferencesRepositoryImpl
 import com.example.pdfwala.data.storage.SafDocumentScanner
 import com.example.pdfwala.domain.repository.AppSettingsRepository
+import com.example.pdfwala.domain.repository.BookmarkRepository
 import com.example.pdfwala.domain.repository.PdfRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 interface AppContainer {
     val appSettingsRepository: AppSettingsRepository
     val pdfRepository: PdfRepository
+    val bookmarkRepository: BookmarkRepository
     val applicationScope: CoroutineScope
 }
 
@@ -45,6 +48,12 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             documentDao = database.pdfDocumentDao(),
             folderDao = database.pdfFolderDao(),
             safScanner = safScanner
+        )
+    }
+
+    override val bookmarkRepository: BookmarkRepository by lazy {
+        BookmarkRepositoryImpl(
+            bookmarkDao = database.pdfBookmarkDao()
         )
     }
 }
