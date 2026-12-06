@@ -4,13 +4,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.pdfwala.data.FakePdfRepository
-import com.example.pdfwala.data.reader.PdfRenderEngine
-import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -32,7 +29,6 @@ class ReaderScreenTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var context: Context
     private lateinit var fakeRepository: FakePdfRepository
-    private lateinit var renderEngine: PdfRenderEngine
     private lateinit var viewModel: ReaderViewModel
 
     @Before
@@ -40,11 +36,8 @@ class ReaderScreenTest {
         Dispatchers.setMain(testDispatcher)
         context = ApplicationProvider.getApplicationContext()
         fakeRepository = FakePdfRepository()
-        renderEngine = PdfRenderEngine()
         viewModel = ReaderViewModel(
-            renderEngine = renderEngine,
             openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
-            renderPdfPageUseCase = RenderPdfPageUseCase(),
             saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
             applicationScope = CoroutineScope(testDispatcher)
         )

@@ -106,6 +106,15 @@ class FakePdfRepository : PdfRepository {
         }
     }
 
+    override suspend fun updatePageCount(uri: String, pageCount: Int) {
+        val list = documents.value.toMutableList()
+        val index = list.indexOfFirst { it.uri == uri }
+        if (index >= 0) {
+            list[index] = list[index].copy(pageCount = pageCount)
+            documents.value = list
+        }
+    }
+
     override suspend fun removeFolder(folderUri: String) {
         folders.value = folders.value.filterNot { it.uri == folderUri }
         documents.value = documents.value.filterNot { !it.isIndividuallyImported }

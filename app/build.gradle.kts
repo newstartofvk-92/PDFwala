@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.pdfwala"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
@@ -18,13 +18,64 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    fun resolveBuildConfigOrEnv(name: String): String? =
+        (project.findProperty(name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+    val testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
+    val testBannerAdUnitId = "ca-app-pub-3940256099942544/6300978111"
+    val testAdMobPublisherPrefix = "ca-app-pub-3940256099942544"
+    val appIdRegex = Regex("""^ca-app-pub-\d+~\d+$""")
+    val adUnitIdRegex = Regex("""^ca-app-pub-\d+/\d+$""")
+
+    val releaseAdMobAppId = resolveBuildConfigOrEnv("PDFWALA_ADMOB_APP_ID")
+    val releaseBannerAdUnitId = resolveBuildConfigOrEnv("PDFWALA_ADMOB_BANNER_UNIT_ID")
+
+    val releaseKeystorePath = resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PATH")
+    val releaseKeystorePassword = resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = resolveBuildConfigOrEnv("PDFWALA_KEY_ALIAS")
+    val releaseKeyPassword = resolveBuildConfigOrEnv("PDFWALA_KEY_PASSWORD")
+
+    val hasCompleteReleaseSigning =
+        !releaseKeystorePath.isNullOrEmpty() &&
+            !releaseKeystorePassword.isNullOrEmpty() &&
+            !releaseKeyAlias.isNullOrEmpty() &&
+            !releaseKeyPassword.isNullOrEmpty() &&
+            file(releaseKeystorePath).isFile
+
+    signingConfigs {
+        if (hasCompleteReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            manifestPlaceholders["admobAppId"] =
+                releaseAdMobAppId ?: "UNCONFIGURED_RELEASE_ADMOB_APP_ID"
+            buildConfigField(
+                "String",
+                "ADMOB_BANNER_AD_UNIT_ID",
+                "\"${releaseBannerAdUnitId ?: "UNCONFIGURED_RELEASE_ADMOB_BANNER_UNIT_ID"}\""
+            )
+            buildConfigField("boolean", "USING_TEST_ADMOB_IDS", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "src/main/keepRules/rules.keep"
+                "src/main/keepRules/rules.keep",
             )
             optimization {
                 enable = true
@@ -34,6 +85,59 @@ android {
         debug {
             isMinifyEnabled = false
             isShrinkResources = false
+            manifestPlaceholders["admobAppId"] = testAdMobAppId
+            buildConfigField("String", "ADMOB_BANNER_AD_UNIT_ID", "\"$testBannerAdUnitId\"")
+            buildConfigField("boolean", "USING_TEST_ADMOB_IDS", "true")
+        }
+    }
+
+    gradle.taskGraph.whenReady {
+        val executingReleaseTask = allTasks.any { task ->
+            task.project == project && task.name.contains("Release")
+        }
+        if (executingReleaseTask) {
+            val missingOrInvalid = mutableListOf<String>()
+            if (releaseAdMobAppId.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_ADMOB_APP_ID is not set"
+            } else if (
+                releaseAdMobAppId == testAdMobAppId ||
+                releaseAdMobAppId.startsWith(testAdMobPublisherPrefix) ||
+                !appIdRegex.matches(releaseAdMobAppId)
+            ) {
+                missingOrInvalid += "PDFWALA_ADMOB_APP_ID must be a valid non-test production AdMob App ID"
+            }
+
+            if (releaseBannerAdUnitId.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_ADMOB_BANNER_UNIT_ID is not set"
+            } else if (
+                releaseBannerAdUnitId == testBannerAdUnitId ||
+                releaseBannerAdUnitId.startsWith(testAdMobPublisherPrefix) ||
+                !adUnitIdRegex.matches(releaseBannerAdUnitId)
+            ) {
+                missingOrInvalid += "PDFWALA_ADMOB_BANNER_UNIT_ID must be a valid non-test production AdMob Banner Unit ID"
+            }
+
+            if (releaseKeystorePath.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_KEYSTORE_PATH is not set"
+            } else if (!file(releaseKeystorePath).isFile) {
+                missingOrInvalid += "PDFWALA_KEYSTORE_PATH does not point to an existing keystore file"
+            }
+            if (releaseKeystorePassword.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_KEYSTORE_PASSWORD is not set"
+            }
+            if (releaseKeyAlias.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_KEY_ALIAS is not set"
+            }
+            if (releaseKeyPassword.isNullOrEmpty()) {
+                missingOrInvalid += "PDFWALA_KEY_PASSWORD is not set"
+            }
+
+            if (missingOrInvalid.isNotEmpty()) {
+                throw GradleException(
+                    "Release build blocked: production AdMob IDs and release signing must be configured via external Gradle properties or environment variables (no fallback to test IDs or debug signing):\n" +
+                        missingOrInvalid.joinToString(separator = "\n") { " - $it" }
+                )
+            }
         }
     }
     compileOptions {
@@ -65,6 +169,10 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.pdfbox.android)
+    implementation(libs.androidx.pdf.compose)
+    implementation(libs.androidx.pdf.document.service)
+    implementation(libs.play.services.ads)
+    implementation(libs.user.messaging.platform)
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.junit)

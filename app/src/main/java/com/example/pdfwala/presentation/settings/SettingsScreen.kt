@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.pdfwala.domain.model.ThemeMode
+import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaCard
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
 import com.example.pdfwala.presentation.theme.spacing
@@ -26,7 +29,9 @@ import com.example.pdfwala.presentation.theme.spacing
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPrivacyOptionsRequired: Boolean = false,
+    onManagePrivacyOptions: (() -> Unit)? = null
 ) {
     val currentThemeMode by viewModel.themeMode.collectAsStateWithLifecycle()
 
@@ -47,6 +52,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
                 .padding(MaterialTheme.spacing.default)
         ) {
             Text(
@@ -74,6 +80,35 @@ fun SettingsScreen(
                         selected = currentThemeMode == ThemeMode.DARK,
                         onClick = { viewModel.setThemeMode(ThemeMode.DARK) }
                     )
+                }
+            }
+
+            if (isPrivacyOptionsRequired && onManagePrivacyOptions != null) {
+                Spacer(modifier = Modifier.height(MaterialTheme.spacing.large))
+
+                Text(
+                    text = "Privacy & Advertising",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+
+                PDFwalaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(MaterialTheme.spacing.medium)) {
+                        Text(
+                            text = "Manage your advertising consent and privacy choices.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
+                        PDFwalaButton(
+                            onClick = onManagePrivacyOptions,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Manage Ad Privacy")
+                        }
+                    }
                 }
             }
         }

@@ -4,11 +4,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.pdfwala.data.FakePdfRepository
-import com.example.pdfwala.data.reader.PdfRenderEngine
 import com.example.pdfwala.data.reader.PdfSearchEngine
 import com.example.pdfwala.domain.model.PdfSearchMatch
 import com.example.pdfwala.domain.model.PdfSearchResult
-import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import com.example.pdfwala.domain.usecase.SearchPdfTextUseCase
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +91,6 @@ class ReaderViewModelSearchTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var context: Context
     private lateinit var fakeRepository: FakePdfRepository
-    private lateinit var renderEngine: PdfRenderEngine
     private lateinit var viewModel: ReaderViewModel
 
     @Before
@@ -101,13 +98,10 @@ class ReaderViewModelSearchTest {
         Dispatchers.setMain(testDispatcher)
         context = ApplicationProvider.getApplicationContext()
         fakeRepository = FakePdfRepository()
-        renderEngine = PdfRenderEngine()
         val fakeSearchEngine = com.example.pdfwala.domain.usecase.FakePdfSearchEngine()
 
         viewModel = ReaderViewModel(
-            renderEngine = renderEngine,
             openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
-            renderPdfPageUseCase = RenderPdfPageUseCase(),
             saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
             searchPdfTextUseCase = SearchPdfTextUseCase(fakeSearchEngine),
             applicationScope = kotlinx.coroutines.CoroutineScope(testDispatcher)
@@ -167,9 +161,7 @@ class ReaderViewModelSearchTest {
     @Test
     fun search33Matches_navigation_1To2To3_wraparoundAndPageTargeting() = runTest {
         val customViewModel = ReaderViewModel(
-            renderEngine = renderEngine,
             openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
-            renderPdfPageUseCase = RenderPdfPageUseCase(),
             saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
             searchPdfTextUseCase = SearchPdfTextUseCase(ThirtyThreeMatchesSearchEngine()),
             applicationScope = kotlinx.coroutines.CoroutineScope(testDispatcher)
@@ -247,9 +239,7 @@ class ReaderViewModelSearchTest {
     fun querySequence_A_B_A_staleSearchProtection() = runTest {
         val delayableEngine = DelayableSearchEngine()
         val customViewModel = ReaderViewModel(
-            renderEngine = renderEngine,
             openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
-            renderPdfPageUseCase = RenderPdfPageUseCase(),
             saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
             searchPdfTextUseCase = SearchPdfTextUseCase(delayableEngine),
             applicationScope = kotlinx.coroutines.CoroutineScope(testDispatcher)
@@ -295,9 +285,7 @@ class ReaderViewModelSearchTest {
     @Test
     fun throwingSearchEngine_resetsSearchingFlagSafely() = runTest {
         val throwingViewModel = ReaderViewModel(
-            renderEngine = renderEngine,
             openPdfReaderUseCase = FakeOpenPdfReaderUseCase(fakeRepository),
-            renderPdfPageUseCase = RenderPdfPageUseCase(),
             saveReadingPageUseCase = SaveReadingPageUseCase(fakeRepository),
             searchPdfTextUseCase = SearchPdfTextUseCase(ThrowingSearchEngine()),
             applicationScope = kotlinx.coroutines.CoroutineScope(testDispatcher)

@@ -5,10 +5,11 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.pdf.PdfDocument as AndroidXPdfDocument
 import com.example.pdfwala.data.reader.PdfBoxSearchEngine
-import com.example.pdfwala.data.reader.PdfRenderEngine
+import com.example.pdfwala.data.reader.PdfDocumentLoader
 import com.example.pdfwala.data.reader.PdfSearchEngine
-import com.example.pdfwala.data.reader.RenderResult
+import com.example.pdfwala.data.reader.SandboxedPdfDocumentLoader
 import com.example.pdfwala.domain.model.PdfBookmark
 import com.example.pdfwala.domain.model.PdfSearchResult
 import com.example.pdfwala.domain.repository.BookmarkRepository
@@ -19,7 +20,6 @@ import com.example.pdfwala.domain.usecase.IsPageBookmarkedUseCase
 import com.example.pdfwala.domain.usecase.OpenPdfReaderUseCase
 import com.example.pdfwala.domain.usecase.ReaderOpenResult
 import com.example.pdfwala.domain.usecase.RemoveBookmarkUseCase
-import com.example.pdfwala.domain.usecase.RenderPdfPageUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import com.example.pdfwala.domain.usecase.SearchPdfTextUseCase
 import kotlinx.coroutines.CoroutineScope
@@ -36,18 +36,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ReaderViewModel(
-    val renderEngine: PdfRenderEngine,
     private val openPdfReaderUseCase: OpenPdfReaderUseCase,
-    private val renderPdfPageUseCase: RenderPdfPageUseCase,
     private val saveReadingPageUseCase: SaveReadingPageUseCase,
     private val isPageBookmarkedUseCase: IsPageBookmarkedUseCase? = null,
     private val addBookmarkUseCase: AddBookmarkUseCase? = null,
@@ -57,11 +57,25 @@ class ReaderViewModel(
     private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : ViewModel() {
 
+    private data class DocumentSession(
+        val sessionId: Long,
+        val documentUri: String,
+        val pdfDocument: AndroidXPdfDocument
+    )
+
+    private data class PageSaveTarget(
+        val sessionId: Long,
+        val documentUri: String,
+        val page: Int
+    )
+
     private val _uiState = MutableStateFlow<ReaderUiState>(ReaderUiState.Idle)
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private val _currentPage = MutableStateFlow(1)
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
+
+    private val _pendingPageSaves = MutableStateFlow<PageSaveTarget?>(null)
 
     private val _searchState = MutableStateFlow(ReaderSearchState())
     val searchState: StateFlow<ReaderSearchState> = _searchState.asStateFlow()
@@ -75,7 +89,14 @@ class ReaderViewModel(
 
     private var pageSaveJob: Job? = null
     private var activeSearchJob: Job? = null
+    private var activeOpenJob: Job? = null
     private var searchSessionId: Long = 0L
+    private var latestOpenRequestId: Long = 0L
+    private var nextSessionId: Long = 0L
+    private var activeSession: DocumentSession? = null
+    private val retiredSessions = mutableMapOf<Long, AndroidXPdfDocument>()
+    private val attachedUiSessions = mutableSetOf<Long>()
+    private var isReaderClosed: Boolean = false
     private val cleanupMutex = Mutex()
 
     @Volatile
@@ -113,14 +134,21 @@ class ReaderViewModel(
 
     init {
         pageSaveJob = viewModelScope.launch {
-            _currentPage
+            _pendingPageSaves
+                .filterNotNull()
                 .debounce(500L)
                 .distinctUntilChanged()
-                .collect { page ->
-                    val uri = _activeDocumentUri.value
-                    if (uri != null && page >= 1) {
+                .collect { target ->
+                    val currentSession = activeSession
+                    if (
+                        !isReaderClosed &&
+                        currentSession != null &&
+                        currentSession.sessionId == target.sessionId &&
+                        currentSession.documentUri == target.documentUri &&
+                        target.page >= 1
+                    ) {
                         try {
-                            saveReadingPageUseCase(uri, page)
+                            saveReadingPageUseCase(target.documentUri, target.page)
                         } catch (_: Exception) {}
                     }
                 }
@@ -130,34 +158,121 @@ class ReaderViewModel(
     fun openDocument(
         context: Context,
         documentUri: String,
-        password: String? = null
+        password: String? = null,
+        forceReload: Boolean = false
     ) {
-        viewModelScope.launch {
-            _uiState.value = ReaderUiState.Loading
-            _activeDocumentUri.value = documentUri
-            _showBookmarksSheet.value = false
+        val currentUi = _uiState.value
+        if (
+            !forceReload &&
+            password == null &&
+            _activeDocumentUri.value == documentUri &&
+            (currentUi is ReaderUiState.Ready || currentUi is ReaderUiState.Loading)
+        ) {
+            return
+        }
 
-            val result = openPdfReaderUseCase(context, renderEngine, documentUri, password)
-            when (result) {
-                is ReaderOpenResult.Success -> {
-                    _currentPage.value = result.initialPage
-                    _uiState.value = ReaderUiState.Ready(
-                        document = result.document,
-                        totalPages = result.totalPages,
-                        initialPage = result.initialPage,
-                        currentPage = result.initialPage
-                    )
-                }
-                is ReaderOpenResult.PasswordRequired -> {
-                    _uiState.value = ReaderUiState.PasswordRequired(documentUri)
-                }
-                is ReaderOpenResult.UnsupportedPasswordProtected -> {
-                    _uiState.value = ReaderUiState.Error("Unsupported password-protected PDF on this Android version")
-                }
-                is ReaderOpenResult.Error -> {
-                    _uiState.value = ReaderUiState.Error(result.message)
+        val previousSession = activeSession
+        val previousPage = _currentPage.value
+        _pendingPageSaves.value = null
+        if (previousSession != null && previousSession.documentUri != documentUri && previousPage >= 1) {
+            applicationScope.launch {
+                cleanupMutex.withLock {
+                    runCatching { saveReadingPageUseCase(previousSession.documentUri, previousPage) }
                 }
             }
+        }
+
+        val requestId = ++latestOpenRequestId
+        isReaderClosed = false
+
+        searchSessionId++
+        activeSearchJob?.cancel()
+        activeSearchJob = null
+        _searchState.value = ReaderSearchState()
+        _showBookmarksSheet.value = false
+
+        retireActiveSession()
+
+        _uiState.value = ReaderUiState.Loading
+        _activeDocumentUri.value = documentUri
+
+        activeOpenJob = applicationScope.launch {
+            val result = openPdfReaderUseCase(context, documentUri, password)
+            withContext(Dispatchers.Main.immediate) {
+                if (requestId != latestOpenRequestId || isReaderClosed) {
+                    if (result is ReaderOpenResult.Success) {
+                        closeDocumentAsync(result.pdfDocument)
+                    }
+                    return@withContext
+                }
+
+                when (result) {
+                    is ReaderOpenResult.Success -> {
+                        val safeTotalPages = result.totalPages.coerceAtLeast(1)
+                        val safeInitialPage = result.initialPage.coerceIn(1, safeTotalPages)
+                        val sessionId = ++nextSessionId
+                        activeSession = DocumentSession(
+                            sessionId = sessionId,
+                            documentUri = documentUri,
+                            pdfDocument = result.pdfDocument
+                        )
+                        _currentPage.value = safeInitialPage
+                        _uiState.value = ReaderUiState.Ready(
+                            sessionId = sessionId,
+                            document = result.document,
+                            pdfDocument = result.pdfDocument,
+                            totalPages = safeTotalPages,
+                            initialPage = safeInitialPage,
+                            currentPage = safeInitialPage,
+                            firstContentLoaded = false,
+                            initialRestorationCompleted = safeInitialPage <= 1
+                        )
+                    }
+                    is ReaderOpenResult.PasswordRequired -> {
+                        _uiState.value = ReaderUiState.PasswordRequired(
+                            documentUri = documentUri,
+                            isIncorrectPassword = result.isIncorrectPassword
+                        )
+                    }
+                    is ReaderOpenResult.Error -> {
+                        _uiState.value = ReaderUiState.Error(
+                            message = result.message,
+                            documentUri = documentUri
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onSessionUiAttached(sessionId: Long) {
+        attachedUiSessions.add(sessionId)
+    }
+
+    fun onSessionUiReleased(sessionId: Long) {
+        attachedUiSessions.remove(sessionId)
+        val retiredDoc = retiredSessions.remove(sessionId)
+        if (retiredDoc != null) {
+            closeDocumentAsync(retiredDoc)
+        }
+    }
+
+    fun onFirstContentLoaded(sessionId: Long) {
+        val currentState = _uiState.value
+        if (currentState is ReaderUiState.Ready && currentState.sessionId == sessionId && !currentState.firstContentLoaded) {
+            _uiState.value = currentState.copy(firstContentLoaded = true)
+        }
+    }
+
+    fun onInitialRestorationCompleted(sessionId: Long) {
+        val currentState = _uiState.value
+        if (
+            currentState is ReaderUiState.Ready &&
+            currentState.sessionId == sessionId &&
+            currentState.firstContentLoaded &&
+            !currentState.initialRestorationCompleted
+        ) {
+            _uiState.value = currentState.copy(initialRestorationCompleted = true)
         }
     }
 
@@ -282,52 +397,95 @@ class ReaderViewModel(
         _searchState.value = ReaderSearchState()
     }
 
-    fun onPageVisible(pageIndex: Int) {
+    fun onPageVisible(pageIndex: Int, sessionId: Long? = null) {
         if (pageIndex < 1) return
-        val currentState = _uiState.value
-        val maxPages = if (currentState is ReaderUiState.Ready) currentState.totalPages else Int.MAX_VALUE
-        val validPage = pageIndex.coerceIn(1, maxPages)
+        val currentState = _uiState.value as? ReaderUiState.Ready ?: return
+        if (sessionId != null && currentState.sessionId != sessionId) return
+        if (!currentState.initialRestorationCompleted) return
+        val session = activeSession ?: return
+        if (session.sessionId != currentState.sessionId) return
+
+        val validPage = pageIndex.coerceIn(1, currentState.totalPages.coerceAtLeast(1))
 
         if (_currentPage.value != validPage) {
             _currentPage.value = validPage
-            if (currentState is ReaderUiState.Ready) {
-                _uiState.value = currentState.copy(currentPage = validPage)
-            }
+            _uiState.value = currentState.copy(currentPage = validPage)
+            _pendingPageSaves.value = PageSaveTarget(
+                sessionId = session.sessionId,
+                documentUri = session.documentUri,
+                page = validPage
+            )
         }
     }
 
-    suspend fun renderPage(
-        pageIndex: Int,
-        targetWidth: Int,
-        targetHeight: Int
-    ): RenderResult {
-        val uri = _activeDocumentUri.value ?: return RenderResult.Error(IllegalStateException("No active document"))
-        return renderPdfPageUseCase(renderEngine, uri, 0.coerceAtLeast(pageIndex - 1), targetWidth, targetHeight)
-    }
-
     fun closeReader() {
+        latestOpenRequestId++
+        isReaderClosed = true
+        activeOpenJob?.cancel()
+        activeOpenJob = null
+
         searchSessionId++
         activeSearchJob?.cancel()
         activeSearchJob = null
         _searchState.value = ReaderSearchState()
         _showBookmarksSheet.value = false
-        performFinalSaveAndCleanup(destroyEngine = false)
+
+        performFinalSaveAndCleanup(closePendingSessionsNow = false)
     }
 
     override fun onCleared() {
         super.onCleared()
+        latestOpenRequestId++
+        isReaderClosed = true
+        activeOpenJob?.cancel()
+        activeOpenJob = null
+
         searchSessionId++
         activeSearchJob?.cancel()
         activeSearchJob = null
         _searchState.value = ReaderSearchState()
         _showBookmarksSheet.value = false
-        performFinalSaveAndCleanup(destroyEngine = true)
+
+        performFinalSaveAndCleanup(closePendingSessionsNow = true)
     }
 
-    private fun performFinalSaveAndCleanup(destroyEngine: Boolean) {
-        val uri = _activeDocumentUri.value
+    private fun retireActiveSession() {
+        val current = activeSession ?: return
+        activeSession = null
+        if (current.sessionId in attachedUiSessions) {
+            retiredSessions[current.sessionId] = current.pdfDocument
+        } else {
+            closeDocumentAsync(current.pdfDocument)
+        }
+    }
+
+    private fun closeDocumentAsync(pdfDocument: AndroidXPdfDocument) {
+        applicationScope.launch {
+            cleanupMutex.withLock {
+                runCatching { pdfDocument.close() }
+            }
+        }
+    }
+
+    private fun performFinalSaveAndCleanup(closePendingSessionsNow: Boolean) {
+        val sessionToFlush = activeSession
+        val uri = sessionToFlush?.documentUri
         val page = _currentPage.value
-        if (uri == null && !destroyEngine) return
+        _pendingPageSaves.value = null
+
+        retireActiveSession()
+
+        val docsToCloseNow = if (closePendingSessionsNow && retiredSessions.isNotEmpty()) {
+            retiredSessions.values.toList().also {
+                retiredSessions.clear()
+                attachedUiSessions.clear()
+            }
+        } else {
+            emptyList()
+        }
+
+        if (uri == null && docsToCloseNow.isEmpty()) return
+
         _activeDocumentUri.value = null
         _uiState.value = ReaderUiState.Idle
 
@@ -339,12 +497,10 @@ class ReaderViewModel(
                         saveReadingPageUseCase(uri, page)
                     }
                 } catch (_: Exception) {
-                    // Exception in DB save must not prevent renderer cleanup
+                    // Exception in DB save must not prevent document cleanup
                 } finally {
-                    if (destroyEngine) {
-                        renderEngine.destroy()
-                    } else {
-                        renderEngine.closeDocument()
+                    for (doc in docsToCloseNow) {
+                        runCatching { doc.close() }
                     }
                 }
             }
@@ -353,18 +509,16 @@ class ReaderViewModel(
 
     companion object {
         fun factory(
-            renderEngine: PdfRenderEngine,
             pdfRepository: PdfRepository,
             bookmarkRepository: BookmarkRepository? = null,
+            pdfDocumentLoader: PdfDocumentLoader = SandboxedPdfDocumentLoader(),
             searchEngine: PdfSearchEngine = PdfBoxSearchEngine(),
             applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return ReaderViewModel(
-                    renderEngine = renderEngine,
-                    openPdfReaderUseCase = OpenPdfReaderUseCase(pdfRepository),
-                    renderPdfPageUseCase = RenderPdfPageUseCase(),
+                    openPdfReaderUseCase = OpenPdfReaderUseCase(pdfRepository, pdfDocumentLoader),
                     saveReadingPageUseCase = SaveReadingPageUseCase(pdfRepository),
                     isPageBookmarkedUseCase = bookmarkRepository?.let { IsPageBookmarkedUseCase(it) },
                     addBookmarkUseCase = bookmarkRepository?.let { AddBookmarkUseCase(it) },

@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.pdfwala.data.ads.AdConsentController
+import com.example.pdfwala.data.ads.GoogleMobileAdsGateway
+import com.example.pdfwala.data.ads.UmpConsentGateway
 import com.example.pdfwala.data.local.db.PdfDatabase
 import com.example.pdfwala.data.repository.BookmarkRepositoryImpl
 import com.example.pdfwala.data.repository.PdfRepositoryImpl
@@ -22,6 +25,7 @@ interface AppContainer {
     val appSettingsRepository: AppSettingsRepository
     val pdfRepository: PdfRepository
     val bookmarkRepository: BookmarkRepository
+    val adConsentController: AdConsentController
     val applicationScope: CoroutineScope
 }
 
@@ -54,6 +58,15 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
     override val bookmarkRepository: BookmarkRepository by lazy {
         BookmarkRepositoryImpl(
             bookmarkDao = database.pdfBookmarkDao()
+        )
+    }
+
+    override val adConsentController: AdConsentController by lazy {
+        val appContext = context.applicationContext
+        AdConsentController(
+            consentGateway = UmpConsentGateway(appContext),
+            mobileAdsGateway = GoogleMobileAdsGateway(appContext),
+            scope = applicationScope
         )
     }
 }

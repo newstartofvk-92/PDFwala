@@ -136,6 +136,10 @@ class PdfRepositoryImpl(
         documentDao.updateReadingPage(uri, page)
     }
 
+    override suspend fun updatePageCount(uri: String, pageCount: Int) = withContext(Dispatchers.IO) {
+        documentDao.updatePageCount(uri, pageCount)
+    }
+
     override suspend fun removeFolder(folderUri: String) = withContext(Dispatchers.IO) {
         documentDao.safeRemoveFolder(folderUri, folderDao)
     }

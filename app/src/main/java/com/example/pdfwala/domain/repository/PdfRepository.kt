@@ -17,5 +17,6 @@ interface PdfRepository {
     suspend fun markDocumentOpened(uri: String, timestamp: Long)
     suspend fun openDocument(uri: String): PdfDocument?
     suspend fun updateReadingPage(uri: String, page: Int)
+    suspend fun updatePageCount(uri: String, pageCount: Int)
     suspend fun removeFolder(folderUri: String)
 }

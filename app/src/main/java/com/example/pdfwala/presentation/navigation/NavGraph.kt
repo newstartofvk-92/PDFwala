@@ -1,11 +1,15 @@
 package com.example.pdfwala.presentation.navigation
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -13,7 +17,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.pdfwala.data.reader.PdfRenderEngine
 import com.example.pdfwala.di.AppContainer
 import com.example.pdfwala.presentation.home.HomeScreen
 import com.example.pdfwala.presentation.home.HomeViewModel
@@ -52,12 +55,20 @@ fun NavGraph(
             )
         }
         composable(Screen.SETTINGS) {
+            val context = LocalContext.current
+            val consentState by appContainer.adConsentController.uiState.collectAsStateWithLifecycle()
             val settingsViewModel: SettingsViewModel = viewModel(
                 factory = SettingsViewModel.factory(appContainer.appSettingsRepository)
             )
             SettingsScreen(
                 viewModel = settingsViewModel,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                isPrivacyOptionsRequired = consentState.isPrivacyOptionsRequired,
+                onManagePrivacyOptions = {
+                    context.findActivity()?.let { activity ->
+                        appContainer.adConsentController.showPrivacyOptionsForm(activity)
+                    }
+                }
             )
         }
         composable(
@@ -66,10 +77,8 @@ fun NavGraph(
         ) { backStackEntry ->
             val documentUri = backStackEntry.arguments?.getString("uri") ?: ""
             val context = LocalContext.current
-            val renderEngine = remember { PdfRenderEngine() }
             val readerViewModel: ReaderViewModel = viewModel(
                 factory = ReaderViewModel.factory(
-                    renderEngine = renderEngine,
                     pdfRepository = appContainer.pdfRepository,
                     bookmarkRepository = appContainer.bookmarkRepository,
                     applicationScope = appContainer.applicationScope
@@ -86,4 +95,10 @@ fun NavGraph(
             )
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

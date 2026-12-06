@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,12 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var selectedInfoDocumentUri by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val selectedInfoDocument = selectedInfoDocumentUri?.let { uri ->
+        uiState.allDocuments.firstOrNull { it.uri == uri }
+            ?: uiState.recentDocuments.firstOrNull { it.uri == uri }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -171,6 +180,7 @@ fun HomeScreen(
                                     PdfDocumentCard(
                                         document = doc,
                                         onClick = { onNavigateToReader(doc.uri) },
+                                        onInfoClick = { selectedInfoDocumentUri = doc.uri },
                                         modifier = Modifier.width(260.dp)
                                     )
                                 }
@@ -194,11 +204,24 @@ fun HomeScreen(
                     items(uiState.allDocuments, key = { it.uri }) { doc ->
                         PdfDocumentCard(
                             document = doc,
-                            onClick = { onNavigateToReader(doc.uri) }
+                            onClick = { onNavigateToReader(doc.uri) },
+                            onInfoClick = { selectedInfoDocumentUri = doc.uri }
                         )
                     }
                 }
             }
         }
+    }
+
+    if (selectedInfoDocument != null) {
+        DocumentInfoSheet(
+            document = selectedInfoDocument,
+            onOpenDocument = {
+                val uri = selectedInfoDocument.uri
+                selectedInfoDocumentUri = null
+                onNavigateToReader(uri)
+            },
+            onDismiss = { selectedInfoDocumentUri = null }
+        )
     }
 }

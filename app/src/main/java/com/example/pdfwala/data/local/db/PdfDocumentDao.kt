@@ -31,7 +31,7 @@ interface PdfDocumentDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(document: PdfDocumentEntity): Long
 
-    @Query("UPDATE pdf_documents SET filename = :filename, size = :size, lastModified = :lastModified, pageCount = :pageCount, isIndividuallyImported = CASE WHEN :isIndividuallyImported = 1 THEN 1 ELSE isIndividuallyImported END WHERE uri = :uri")
+    @Query("UPDATE pdf_documents SET filename = :filename, size = :size, lastModified = :lastModified, pageCount = COALESCE(:pageCount, pageCount), isIndividuallyImported = CASE WHEN :isIndividuallyImported = 1 THEN 1 ELSE isIndividuallyImported END WHERE uri = :uri")
     suspend fun updateMetadata(uri: String, filename: String, size: Long, lastModified: Long, pageCount: Int?, isIndividuallyImported: Boolean)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -78,6 +78,9 @@ interface PdfDocumentDao {
 
     @Query("UPDATE pdf_documents SET lastReadingPage = :page WHERE uri = :uri")
     suspend fun updateReadingPage(uri: String, page: Int)
+
+    @Query("UPDATE pdf_documents SET pageCount = :pageCount WHERE uri = :uri")
+    suspend fun updatePageCount(uri: String, pageCount: Int)
 
     @Query("DELETE FROM pdf_documents WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)

@@ -57,9 +57,8 @@ abstract class PdfDatabase : RoomDatabase() {
                     PdfDatabase::class.java,
                     "pdfwala_database"
                 )
-                .addMigrations(MIGRATION_2_3)
-                .fallbackToDestructiveMigration(dropAllTables = true)
-                .build()
+                    .addMigrations(MIGRATION_2_3)
+                    .build()
                 INSTANCE = instance
                 instance
             }
