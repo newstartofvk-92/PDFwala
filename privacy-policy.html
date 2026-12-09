@@ -1,1 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="index,follow">
+<title>PDFwala Privacy Policy</title>
+<style>
+:root{color-scheme:light;--ink:#1d2924;--muted:#59665f;--green:#176b45;--line:#dce6df;--bg:#f5f8f5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:850px;margin:40px auto;padding:36px 42px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px #183b2810}
+header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:28px}
+.eyebrow{color:var(--green);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:.78rem}
+h1{font-size:2.2rem;line-height:1.2;margin:.35rem 0;color:var(--green)}h2{font-size:1.25rem;margin:30px 0 8px;color:#21553d}
+p,li{color:#344139}a{color:var(--green);overflow-wrap:anywhere}.meta{color:var(--muted);font-size:.94rem}
+.notice{padding:14px 18px;background:#eff7f1;border-left:4px solid var(--green);border-radius:8px;margin:22px 0}
+footer{border-top:1px solid var(--line);margin-top:34px;padding-top:18px;color:var(--muted);font-size:.9rem}
+@media(max-width:600px){main{margin:0;padding:26px 20px;border:0;border-radius:0}h1{font-size:1.8rem}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="eyebrow">PDFwala · Privacy information</div>
+<h1>Privacy Policy</h1>
+<p class="meta">Developed in India · Support: <a href="mailto:newstartofvk@gmail.com">newstartofvk@gmail.com</a><br>Effective date: 9 December 2026</p>
+</header>
 
+<p>This Privacy Policy explains how PDFwala, an Android PDF reader, handles documents and reading information on your device and how third-party advertising and consent services integrated into the app may process information.</p>
+<div class="notice"><strong>In brief:</strong> PDF viewing and in-document text search run on your device. PDFwala does not operate its own user-account server or cloud storage and does not upload your PDF files to a developer-operated server. The app does include Google AdMob and Google User Messaging Platform (UMP), which process certain device and advertising-related information as described below.</div>
+
+<h2>1. Documents, access and local storage</h2>
+<p><strong>Document access:</strong> When you select a PDF, scan a folder, or open a PDF from another Android app, PDFwala accesses it through Android's Storage Access Framework (SAF) or a system content/file URI. Access is read-only. Persistable read permissions are retained only when the document provider grants them.</p>
+<p><strong>On-device processing:</strong> PDF rendering through AndroidX PDF and in-document text search through PdfBox-Android run locally on your device. PDF contents and search queries are not uploaded to a developer-operated server.</p>
+<p><strong>Local database:</strong> PDFwala stores app data in a local Room database named <code>pdfwala_database</code>. This may include document URIs, filenames, file sizes, modification timestamps, date added, last-opened timestamps, page counts, last-read page numbers, saved folder URIs and names, and page bookmarks. These records are stored in the app's private storage.</p>
+<p><strong>Preferences:</strong> Your theme preference (System Default, Light or Dark) is stored locally using Android DataStore Preferences.</p>
+
+<h2>2. Advertising and Google AdMob</h2>
+<p>PDFwala displays banner advertisements using the Google Mobile Ads SDK (Google AdMob). Banner ads are requested and displayed only when Google's User Messaging Platform indicates that ad requests may be made.</p>
+<p>When AdMob is active, Google and its advertising partners may collect and process information such as the Android Advertising ID, App Set ID, IP address (which may be used to estimate general location), device and network attributes, and advertising impression, interaction and diagnostic information. This information may be used to serve and measure advertisements and help detect fraud.</p>
+<p>For details, see <a href="https://policies.google.com/technologies/partner-sites" rel="noopener noreferrer">How Google uses information from apps that use its services</a> and <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Google's Privacy Policy</a>.</p>
+
+<h2>3. Consent management (Google UMP)</h2>
+<p>PDFwala uses Google's User Messaging Platform (UMP) SDK to determine whether privacy consent is required in your region and to present consent choices where applicable, including requirements that may apply in the EEA, the UK or certain US states.</p>
+<p>Consent information is managed by the UMP SDK. Where privacy options are available, you can review or change your choices in PDFwala under <strong>Settings → Privacy &amp; Advertising → Manage Ad Privacy</strong>. If your updated choice means ad requests are no longer permitted, PDFwala stops requesting and displaying banner ads.</p>
+
+<h2>4. Permissions and third-party software</h2>
+<p><strong>Permissions declared by PDFwala:</strong> The app declares <code>android.permission.INTERNET</code> and <code>android.permission.ACCESS_NETWORK_STATE</code>, used for network connectivity, consent checks and advertising requests. PDFwala does not request broad external-storage, camera, microphone, contacts or precise GPS permissions.</p>
+<p><strong>Permissions contributed by dependencies:</strong> Bundled Google advertising and AndroidX components may contribute additional entries to the final merged Android manifest. These include the advertising identifier permission (<code>com.google.android.gms.permission.AD_ID</code>), Android AdServices advertising permissions (<code>android.permission.ACCESS_ADSERVICES_AD_ID</code>, <code>android.permission.ACCESS_ADSERVICES_ATTRIBUTION</code> and <code>android.permission.ACCESS_ADSERVICES_TOPICS</code>), and operational permissions such as <code>android.permission.WAKE_LOCK</code> and <code>android.permission.FOREGROUND_SERVICE</code>. A dependency-generated, app-ID-specific receiver permission may also appear in the merged manifest.</p>
+<p><strong>Analytics and crash reporting:</strong> PDFwala does not include Firebase Analytics, Firebase Crashlytics or a separate developer-operated analytics or crash-reporting SDK. This statement does not cover diagnostics or data processing performed by Google SDKs described in this policy.</p>
+
+<h2>5. Data retention, backups and deletion</h2>
+<p>PDF document metadata, folder references, bookmarks and reading progress are stored locally in the app's Room database. PDFwala excludes the Room database and its associated SQLite files from Android cloud backup and device-to-device transfer. This is intended to avoid restoring document references for which the original SAF permissions may no longer be available.</p>
+<p>The DataStore file containing your theme preference is not excluded by the app's backup rules and may be backed up or restored when Android backup is enabled on your device.</p>
+<p>After reinstalling PDFwala or moving to another device, you may need to select your PDF files and folders again. Your previous bookmarks and reading progress are not restored through Android app backup. The original PDF files remain in the locations you selected; PDFwala does not back up those external files.</p>
+<p>Local app data can be removed by clearing PDFwala's app data in Android Settings or uninstalling the app. Folder removal within the app also removes the associated saved folder/library records as supported by the app.</p>
+
+<h2>6. Children's privacy</h2>
+<p>PDFwala is a general-purpose PDF viewing utility and is not specifically directed to children. PDFwala does not knowingly collect personal information directly from children. Advertising data processing by Google AdMob remains subject to Google's policies and applicable regional consent requirements.</p>
+
+<h2>7. Your choices</h2>
+<ul>
+<li>Choose documents and folders through Android's document picker and manage granted folder access through Android.</li>
+<li>Manage advertising privacy choices through <strong>Settings → Privacy &amp; Advertising → Manage Ad Privacy</strong>, where available.</li>
+<li>Manage Android Advertising ID and ad-personalisation controls through your device's Google settings.</li>
+<li>Clear PDFwala's app data or uninstall the app to remove its locally stored app data.</li>
+</ul>
+
+<h2>8. Contact</h2>
+<p>For questions or concerns about this Privacy Policy or PDFwala's handling of information, contact:</p>
+<p><strong>Application:</strong> PDFwala<br><strong>Developer location:</strong> India<br><strong>Support email:</strong> <a href="mailto:newstartofvk@gmail.com">newstartofvk@gmail.com</a></p>
+
+<footer><p>PDFwala · Your documents. Your reading experience.</p><p>This policy may be updated to reflect changes to the app, integrated services or applicable legal requirements. The revised policy will be published on this page with an updated effective date.</p></footer>
+</main>
+</body>
+</html>
