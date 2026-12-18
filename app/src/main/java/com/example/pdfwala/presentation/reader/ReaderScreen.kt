@@ -17,8 +17,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.pdf.ExperimentalPdfApi
 import androidx.pdf.PdfDocument as AndroidXPdfDocument
+import androidx.pdf.PdfPoint
 import androidx.pdf.compose.PdfViewer
 import androidx.pdf.compose.PdfViewerState
 import androidx.pdf.compose.rememberPdfViewerState
@@ -118,30 +125,34 @@ fun ReaderScreen(
                             viewModel.closeReader()
                             onNavigateBack()
                         }) {
-                            Text(
-                                text = "←",
-                                style = MaterialTheme.typography.titleLarge
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
                     },
                     actions = {
                         if (uiState is ReaderUiState.Ready) {
                             IconButton(onClick = viewModel::toggleCurrentPageBookmark) {
-                                Text(
-                                    text = if (isBookmarked) "🔖" else "📑",
-                                    style = MaterialTheme.typography.titleMedium
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = "Bookmark",
+                                    tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
                             }
                             IconButton(onClick = viewModel::toggleBookmarksSheet) {
-                                Text(
-                                    text = "📋",
-                                    style = MaterialTheme.typography.titleMedium
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.List,
+                                    contentDescription = "Bookmarks list",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             IconButton(onClick = viewModel::toggleSearch) {
-                                Text(
-                                    text = "🔍",
-                                    style = MaterialTheme.typography.titleMedium
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -394,14 +405,46 @@ private fun AndroidXReaderContent(
             }
     }
 
-    LaunchedEffect(state.sessionId, searchState.searchResult?.currentMatchIndex) {
-        val result = searchState.searchResult
-        if (result != null && result.matches.isNotEmpty() && result.currentMatchIndex in 1..result.totalMatches) {
-            val targetMatch = result.matches[result.currentMatchIndex - 1]
-            if (localFirstContentLoaded) {
-                viewModel.onInitialRestorationCompleted(state.sessionId)
+    LaunchedEffect(
+        state.sessionId,
+        searchState.searchResult,
+        searchState.searchResult?.currentMatchIndex
+    ) {
+        val result = searchState.searchResult ?: return@LaunchedEffect
+        if (result.matches.isEmpty() || result.currentMatchIndex !in 1..result.totalMatches) {
+            return@LaunchedEffect
+        }
+        val targetMatch = result.matches[result.currentMatchIndex - 1]
+        val safePageIndex = targetMatch.pageIndex.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
+        if (localFirstContentLoaded) {
+            viewModel.onInitialRestorationCompleted(state.sessionId)
+        }
+
+        val pageInfo = pageDimensions[safePageIndex] ?: try {
+            state.pdfDocument.getPageInfo(safePageIndex).also { info ->
+                pageDimensions[safePageIndex] = info
             }
-            viewerState.scrollToPage(targetMatch.pageIndex.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+        val scrollTarget = SearchHighlightCalculator.resolveActiveMatchScrollTarget(
+            match = targetMatch,
+            pageWidthPt = pageInfo?.width,
+            pageHeightPt = pageInfo?.height
+        )
+        if (scrollTarget != null) {
+            viewerState.scrollToPosition(
+                PdfPoint(
+                    pageNum = safePageIndex,
+                    x = scrollTarget.xPdfPt,
+                    y = scrollTarget.yPdfPt
+                )
+            )
+        } else {
+            viewerState.scrollToPage(safePageIndex)
         }
     }
 
@@ -427,6 +470,16 @@ private fun AndroidXReaderContent(
             viewportHeightPx = viewportSize.height.toFloat(),
             totalPages = state.totalPages,
             enabled = localFirstContentLoaded && state.initialRestorationCompleted,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        SearchHighlightOverlay(
+            viewerState = viewerState,
+            pageDimensions = pageDimensions,
+            searchState = searchState,
+            viewportWidthPx = viewportSize.width.toFloat(),
+            viewportHeightPx = viewportSize.height.toFloat(),
+            enabled = localFirstContentLoaded && viewportSize.width > 0 && viewportSize.height > 0,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -500,6 +553,153 @@ private fun collectVisiblePageBounds(
         )
     }
     return if (bounds.size == visibleCount) bounds else emptyList()
+}
+
+@OptIn(ExperimentalPdfApi::class)
+private fun collectAvailableVisiblePageBounds(
+    viewerState: PdfViewerState,
+    pageDimensions: Map<Int, AndroidXPdfDocument.PageInfo>
+): List<VisiblePageBounds> {
+    val firstPage = viewerState.firstVisiblePage
+    val visibleCount = viewerState.visiblePagesCount
+    @Suppress("UNUSED_VARIABLE")
+    val observedOffset = viewerState.firstVisiblePageOffset
+    val zoom = viewerState.zoom
+    if (visibleCount <= 0) return emptyList()
+
+    return (firstPage until (firstPage + visibleCount)).mapNotNull { pageIndex ->
+        val offset = viewerState.getVisiblePageOffset(pageIndex) ?: return@mapNotNull null
+        val pageInfo = pageDimensions[pageIndex] ?: return@mapNotNull null
+        VisiblePageBounds(
+            pageIndex = pageIndex,
+            leftPx = offset.x,
+            topPx = offset.y,
+            rightPx = offset.x + pageInfo.width * zoom,
+            bottomPx = offset.y + pageInfo.height * zoom
+        )
+    }
+}
+
+@OptIn(ExperimentalPdfApi::class)
+@Composable
+private fun SearchHighlightOverlay(
+    viewerState: PdfViewerState,
+    pageDimensions: Map<Int, AndroidXPdfDocument.PageInfo>,
+    searchState: ReaderSearchState,
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val searchResult = searchState.searchResult
+    if (
+        !enabled ||
+        !searchState.isSearchActive ||
+        searchResult == null ||
+        searchResult.matches.isEmpty() ||
+        viewportWidthPx <= 0f ||
+        viewportHeightPx <= 0f
+    ) {
+        return
+    }
+
+    val matchesByPage = remember(searchResult) {
+        SearchHighlightCalculator.groupMatchesByPage(searchResult)
+    }
+    if (matchesByPage.isEmpty()) return
+
+    val currentMatchIndex = searchResult.currentMatchIndex
+
+    SearchHighlightCanvas(
+        matchesByPage = matchesByPage,
+        currentMatchIndex = currentMatchIndex,
+        viewportWidthPx = viewportWidthPx,
+        viewportHeightPx = viewportHeightPx,
+        visiblePagesProvider = { collectAvailableVisiblePageBounds(viewerState, pageDimensions) },
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun SearchHighlightCanvas(
+    matchesByPage: Map<Int, List<com.example.pdfwala.domain.model.PdfSearchMatch>>,
+    currentMatchIndex: Int,
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    visiblePagesProvider: () -> List<VisiblePageBounds>,
+    modifier: Modifier = Modifier
+) {
+    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val style = remember(isDarkSurface) {
+        SearchHighlightCalculator.resolveHighlightStyle(isDarkSurface)
+    }
+    val activeFillColor = remember(style) {
+        Color(style.activeFillColorArgb).copy(alpha = style.activeFillAlpha)
+    }
+    val activeBorderColor = remember(style) {
+        Color(style.activeBorderColorArgb).copy(alpha = style.activeBorderAlpha)
+    }
+    val inactiveFillColor = remember(style) {
+        Color(style.inactiveFillColorArgb).copy(alpha = style.inactiveFillAlpha)
+    }
+    val inactiveBorderColor = remember(style) {
+        Color(style.inactiveBorderColorArgb).copy(alpha = style.inactiveBorderAlpha)
+    }
+
+    Canvas(modifier = modifier.clipToBounds()) {
+        val visiblePages = visiblePagesProvider()
+        if (visiblePages.isEmpty()) return@Canvas
+
+        val paddingPx = 1.5.dp.toPx()
+        val renderRects = SearchHighlightCalculator.buildHighlightRects(
+            matchesByPage = matchesByPage,
+            currentMatchIndex = currentMatchIndex,
+            visiblePages = visiblePages,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx,
+            paddingPx = paddingPx
+        )
+        if (renderRects.isEmpty()) return@Canvas
+
+        val cornerRadiusPx = 3.dp.toPx()
+        val cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+        val activeBorderStroke = Stroke(width = 1.5.dp.toPx())
+        val inactiveBorderStroke = Stroke(width = 0.75.dp.toPx())
+
+        for (rect in renderRects) {
+            val topLeft = Offset(rect.leftPx, rect.topPx)
+            val rectSize = Size(rect.widthPx, rect.heightPx)
+            if (rect.isActive) {
+                drawRoundRect(
+                    color = activeFillColor,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cornerRadius
+                )
+                drawRoundRect(
+                    color = activeBorderColor,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cornerRadius,
+                    style = activeBorderStroke
+                )
+            } else {
+                drawRoundRect(
+                    color = inactiveFillColor,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cornerRadius
+                )
+                drawRoundRect(
+                    color = inactiveBorderColor,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cornerRadius,
+                    style = inactiveBorderStroke
+                )
+            }
+        }
+    }
 }
 
 private fun buildEllipticalFadeBrush(
@@ -678,28 +878,41 @@ private fun PasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Password Required") },
+        title = { 
+            Text(
+                text = "Password Required",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            ) 
+        },
         text = {
             Column {
                 Text(
-                    if (isIncorrectPassword) {
+                    text = if (isIncorrectPassword) {
                         "Incorrect password. Please enter the PDF password to view:"
                     } else {
                         "This PDF document is password protected. Enter password to view:"
-                    }
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isIncorrectPassword) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
                     singleLine = true,
-                    placeholder = { Text("Password") },
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = { Text("Password", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.7f)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    )
                 )
             }
         },
         confirmButton = {
-            TextButton(
+            PDFwalaButton(
                 onClick = { onPasswordSubmitted(password) },
                 enabled = password.isNotBlank()
             ) {
@@ -708,8 +921,10 @@ private fun PasswordDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
             }
-        }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large
     )
 }

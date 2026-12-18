@@ -1,10 +1,11 @@
 package com.example.pdfwala.domain.usecase
 
 import android.content.Context
-import android.content.Intent
+
 import android.net.Uri
 import androidx.pdf.PdfDocument as AndroidXPdfDocument
 import androidx.pdf.PdfPasswordException
+import android.provider.OpenableColumns
 import com.example.pdfwala.data.reader.PdfDocumentLoader
 import com.example.pdfwala.data.reader.SandboxedPdfDocumentLoader
 import com.example.pdfwala.domain.model.PdfDocument
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -37,19 +39,22 @@ open class OpenPdfReaderUseCase(
         documentUri: String,
         password: String? = null
     ): ReaderOpenResult {
-        withContext(Dispatchers.IO) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    Uri.parse(documentUri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) {
-                // Persistable grant may already be held or unavailable for transient URIs.
-            }
+        var document = pdfRepository.getDocumentMetadata(documentUri)
+        if (document == null) {
+            val (name, size) = getExternalMetadata(context, Uri.parse(documentUri))
+            val now = System.currentTimeMillis()
+            document = PdfDocument(
+                uri = documentUri,
+                filename = name,
+                size = size,
+                lastModified = now,
+                dateAdded = now,
+                lastOpenedTimestamp = now,
+                lastReadingPage = 1,
+                pageCount = null,
+                isIndividuallyImported = false
+            )
         }
-
-        val document = pdfRepository.getDocumentMetadata(documentUri)
-            ?: return ReaderOpenResult.Error("Document metadata not found or file is inaccessible")
 
         val loadedPdf = try {
             pdfDocumentLoader.openDocument(context, documentUri, password)
@@ -106,5 +111,33 @@ open class OpenPdfReaderUseCase(
         withContext(NonCancellable + Dispatchers.IO) {
             runCatching { pdfDocument.close() }
         }
+    }
+
+    private fun getExternalMetadata(context: Context, uri: Uri): Pair<String, Long> {
+        var name = "External Document"
+        var size = 0L
+        if (uri.scheme == "content") {
+            try {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex != -1) {
+                            name = cursor.getString(nameIndex) ?: name
+                        }
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIndex != -1) {
+                            size = cursor.getLong(sizeIndex)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        } else if (uri.scheme == "file") {
+            name = uri.lastPathSegment ?: name
+            val path = uri.path
+            if (path != null) {
+                size = File(path).length()
+            }
+        }
+        return Pair(name, size)
     }
 }

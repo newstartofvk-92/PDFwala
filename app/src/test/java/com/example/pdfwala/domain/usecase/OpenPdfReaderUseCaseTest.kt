@@ -43,7 +43,12 @@ class OpenPdfReaderUseCaseTest {
 
     @Test
     fun openDocument_nonExistent_returnsErrorResultAndDoesNotUpdateTimestamp() = runBlocking {
-        val useCase = OpenPdfReaderUseCase(fakeRepository)
+        val useCase = OpenPdfReaderUseCase(
+            pdfRepository = fakeRepository,
+            pdfDocumentLoader = FakePdfDocumentLoader { _, _ ->
+                throw FileNotFoundException("Document does not exist")
+            }
+        )
         val result = useCase(context, "content://nonexistent/doc.pdf")
         assertTrue(result is ReaderOpenResult.Error)
 
@@ -144,5 +149,25 @@ class OpenPdfReaderUseCaseTest {
         assertFalse(loadedDoc.isClosed)
         assertEquals(1, fakeRepository.getRecentDocuments().first().size)
         assertEquals(321, fakeRepository.getDocumentMetadata(uri)?.pageCount)
+    }
+
+    @Test
+    fun openExternalDocument_metadataNotFound_createsTransientDocument() = runBlocking {
+        val uri = "content://external/document.pdf"
+        val successDoc = FakeAndroidXPdfDocument(uri = Uri.parse(uri), pageCount = 10)
+        val useCase = OpenPdfReaderUseCase(
+            pdfRepository = fakeRepository,
+            pdfDocumentLoader = FakePdfDocumentLoader { _, _ -> successDoc }
+        )
+
+        val result = useCase(context, uri)
+        assertTrue(result is ReaderOpenResult.Success)
+        val success = result as ReaderOpenResult.Success
+        
+        assertEquals(10, success.totalPages)
+        assertEquals("External Document", success.document.filename)
+        // Since it wasn't imported, it should not be in the recent documents repository.
+        val recent = fakeRepository.getRecentDocuments().first()
+        assertEquals(0, recent.size)
     }
 }

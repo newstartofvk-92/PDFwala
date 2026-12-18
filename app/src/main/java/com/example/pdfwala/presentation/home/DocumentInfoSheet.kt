@@ -129,6 +129,6 @@ private fun DocumentInfoRow(
         )
     }
     if (showDivider) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
     }
 }

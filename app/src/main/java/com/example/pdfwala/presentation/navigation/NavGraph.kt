@@ -22,8 +22,14 @@ import com.example.pdfwala.presentation.home.HomeScreen
 import com.example.pdfwala.presentation.home.HomeViewModel
 import com.example.pdfwala.presentation.reader.ReaderScreen
 import com.example.pdfwala.presentation.reader.ReaderViewModel
+import com.example.pdfwala.presentation.scanner.DocumentScannerHost
+import com.example.pdfwala.presentation.scanner.DocumentScannerUiState
+import com.example.pdfwala.presentation.scanner.DocumentScannerViewModel
+import com.example.pdfwala.presentation.scanner.findScannerActivity
 import com.example.pdfwala.presentation.settings.SettingsScreen
 import com.example.pdfwala.presentation.settings.SettingsViewModel
+
+import kotlinx.coroutines.flow.StateFlow
 
 object Screen {
     const val HOME = "home"
@@ -34,22 +40,62 @@ object Screen {
 @Composable
 fun NavGraph(
     appContainer: AppContainer,
+    externalPdfUriFlow: StateFlow<String?>,
+    onExternalPdfHandled: () -> Unit,
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController()
 ) {
+    val externalUri by externalPdfUriFlow.collectAsStateWithLifecycle()
+
+    LaunchedEffect(externalUri) {
+        externalUri?.let { uri ->
+            navController.navigate("${Screen.READER}?uri=${Uri.encode(uri)}") {
+                popUpTo(Screen.HOME) { inclusive = false }
+            }
+            onExternalPdfHandled()
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Screen.HOME,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = { androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(300)) },
+        exitTransition = { androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(300)) },
+        popEnterTransition = { androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(300)) },
+        popExitTransition = { androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(300)) }
     ) {
         composable(Screen.HOME) {
+            val context = LocalContext.current
             val homeViewModel: HomeViewModel = viewModel(
                 factory = HomeViewModel.factory(appContainer.pdfRepository)
             )
+            val scannerViewModel: DocumentScannerViewModel = viewModel(
+                factory = DocumentScannerViewModel.factory(
+                    scannerClient = appContainer.documentScannerClient,
+                    saveScannedDocumentUseCase = appContainer.saveScannedDocumentUseCase
+                )
+            )
+            val scannerUiState by scannerViewModel.uiState.collectAsStateWithLifecycle()
+            val isScannerBusy = scannerUiState is DocumentScannerUiState.PreparingScanner ||
+                scannerUiState is DocumentScannerUiState.ScanningInProgress ||
+                scannerUiState is DocumentScannerUiState.Saving
+
             HomeScreen(
                 viewModel = homeViewModel,
                 onNavigateToSettings = { navController.navigate(Screen.SETTINGS) },
                 onNavigateToReader = { uri ->
+                    navController.navigate("${Screen.READER}?uri=${Uri.encode(uri)}")
+                },
+                onScanDocument = {
+                    scannerViewModel.requestScan(context.findScannerActivity())
+                },
+                isScannerBusy = isScannerBusy
+            )
+
+            DocumentScannerHost(
+                viewModel = scannerViewModel,
+                onOpenDocument = { uri ->
                     navController.navigate("${Screen.READER}?uri=${Uri.encode(uri)}")
                 }
             )

@@ -48,7 +48,7 @@ fun AdBannerHost(
 
         key(adUnitId, adWidthDp) {
             val adaptiveSize = remember(context, adWidthDp) {
-                AdSize.getLargeAnchoredAdaptiveBannerAdSize(context, adWidthDp)
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
             }
             val adaptiveMinHeightDp = remember(adaptiveSize) {
                 adaptiveSize.height.coerceAtLeast(50).dp

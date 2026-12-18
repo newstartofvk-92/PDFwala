@@ -57,6 +57,15 @@ class PdfRepositoryImpl(
         importedDoc
     }
 
+    override suspend fun registerDocument(document: PdfDocument): PdfDocument = withContext(Dispatchers.IO) {
+        val registeredDoc = document.copy(isIndividuallyImported = true)
+        documentDao.upsertPreservingProgress(
+            documents = listOf(registeredDoc.toEntity()),
+            folderUri = null
+        )
+        registeredDoc
+    }
+
     override fun scanFolder(treeUri: Uri): Flow<Pair<Int, String>> = flow {
         safScanner.takePersistablePermission(treeUri)
         val folderName = safScanner.getDisplayName(treeUri)

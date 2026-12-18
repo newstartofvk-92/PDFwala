@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -22,8 +26,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.pdfwala.domain.model.PdfBookmark
+import com.example.pdfwala.presentation.theme.spacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,13 +50,13 @@ fun PdfBookmarkListSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = MaterialTheme.spacing.default, vertical = MaterialTheme.spacing.small)
         ) {
             Text(
                 text = "Bookmarks (${bookmarks.size})",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = MaterialTheme.spacing.medium)
             )
 
             if (bookmarks.isEmpty()) {
@@ -68,34 +74,38 @@ fun PdfBookmarkListSheet(
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((bookmarks.size * 60).coerceIn(100, 320).dp)
+                        .height((bookmarks.size * 70).coerceIn(100, 400).dp)
                 ) {
                     items(bookmarks, key = { it.id }) { bookmark ->
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 1.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
                                 .clickable { onBookmarkSelected(bookmark) }
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = MaterialTheme.spacing.medium, vertical = MaterialTheme.spacing.small)
                             ) {
-                                Text(
-                                    text = "🔖",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(end = 12.dp)
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = "Bookmark",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(end = MaterialTheme.spacing.medium)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Page ${bookmark.pageNumber}",
-                                        style = MaterialTheme.typography.bodyLarge
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     if (!bookmark.title.isNullOrBlank()) {
                                         Text(
@@ -106,7 +116,11 @@ fun PdfBookmarkListSheet(
                                     }
                                 }
                                 IconButton(onClick = { onRemoveBookmark(bookmark) }) {
-                                    Text("✕", style = MaterialTheme.typography.titleMedium)
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }

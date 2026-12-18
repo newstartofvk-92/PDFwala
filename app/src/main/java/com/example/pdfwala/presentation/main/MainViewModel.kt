@@ -19,6 +19,17 @@ class MainViewModel(
         initialValue = ThemeMode.SYSTEM
     )
 
+    private val _externalPdfUri = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val externalPdfUri: StateFlow<String?> = _externalPdfUri
+
+    fun onExternalPdfOpened(uri: String) {
+        _externalPdfUri.value = uri
+    }
+
+    fun onExternalPdfHandled() {
+        _externalPdfUri.value = null
+    }
+
     companion object {
         fun factory(appSettingsRepository: AppSettingsRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

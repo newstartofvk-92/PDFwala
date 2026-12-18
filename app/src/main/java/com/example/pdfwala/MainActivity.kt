@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Intent
 import com.example.pdfwala.domain.model.ThemeMode
 import com.example.pdfwala.presentation.common.AdBannerHost
 import com.example.pdfwala.presentation.main.MainViewModel
@@ -32,14 +33,15 @@ import com.example.pdfwala.ui.theme.PDFwalaTheme
 class MainActivity : ComponentActivity() {
 
     private val appContainer by lazy { (application as PDFwalaApplication).container }
+    private val mainViewModel: MainViewModel by viewModels {
+        MainViewModel.factory(appContainer.appSettingsRepository)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val mainViewModel: MainViewModel by viewModels {
-            MainViewModel.factory(appContainer.appSettingsRepository)
-        }
+        handleIntent(intent)
 
         appContainer.adConsentController.refreshConsentIfNeeded(this)
 
@@ -73,7 +75,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                         ) {
-                            NavGraph(appContainer = appContainer)
+                            NavGraph(
+                                appContainer = appContainer,
+                                externalPdfUriFlow = mainViewModel.externalPdfUri,
+                                onExternalPdfHandled = mainViewModel::onExternalPdfHandled
+                            )
                         }
 
                         if (showBannerHost) {
@@ -84,6 +90,30 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+            if (uri != null && (intent.type == "application/pdf" || uri.toString().endsWith(".pdf", ignoreCase = true))) {
+                if ((intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    } catch (e: SecurityException) {
+                        // Ignore, fallback to transient read
+                    }
+                }
+                mainViewModel.onExternalPdfOpened(uri.toString())
             }
         }
     }

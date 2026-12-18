@@ -46,6 +46,12 @@ class FakePdfRepository : PdfRepository {
         return newDoc
     }
 
+    override suspend fun registerDocument(document: PdfDocument): PdfDocument {
+        val registered = document.copy(isIndividuallyImported = true)
+        documents.value = documents.value.filterNot { it.uri == registered.uri } + registered
+        return registered
+    }
+
     override fun scanFolder(treeUri: Uri): Flow<Pair<Int, String>> = flow {
         val newFolder = PdfFolder(
             uri = treeUri.toString(),

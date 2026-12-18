@@ -6,9 +6,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,23 +36,31 @@ fun ReaderSearchBar(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = modifier.fillMaxWidth()
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier.fillMaxWidth(),
+        shadowElevation = 2.dp
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChanged,
-                placeholder = { Text("Search text in PDF...") },
+                placeholder = { Text("Search text in PDF...", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha=0.7f)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.medium,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onNextMatch() }),
                 trailingIcon = {
@@ -54,6 +68,7 @@ fun ReaderSearchBar(
                         Text(
                             text = if (isSearching) "..." else if (totalMatches > 0) "$currentMatchIndex of $totalMatches" else "0 found",
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 8.dp)
                         )
                     }
@@ -62,15 +77,27 @@ fun ReaderSearchBar(
 
             if (totalMatches > 0) {
                 IconButton(onClick = onPrevMatch) {
-                    Text("<", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowLeft,
+                        contentDescription = "Previous match",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
                 IconButton(onClick = onNextMatch) {
-                    Text(">", style = MaterialTheme.typography.titleMedium)
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowRight,
+                        contentDescription = "Next match",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
             IconButton(onClick = onCloseSearch) {
-                Text("✕", style = MaterialTheme.typography.titleMedium)
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close search",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
             }
         }
     }

@@ -43,4 +43,17 @@ class MainViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(ThemeMode.LIGHT, viewModel.themeMode.value)
     }
+
+    @Test
+    fun externalPdfUri_emitsHandledState() = runTest {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.externalPdfUri.collect {}
+        }
+        
+        viewModel.onExternalPdfOpened("content://some.uri/file.pdf")
+        assertEquals("content://some.uri/file.pdf", viewModel.externalPdfUri.value)
+        
+        viewModel.onExternalPdfHandled()
+        assertEquals(null, viewModel.externalPdfUri.value)
+    }
 }

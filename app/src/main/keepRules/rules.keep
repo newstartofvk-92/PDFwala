@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Prevent R8 from moving kotlin.sequences classes to the default package
+# which breaks package-private visibility between Kotlin facade classes
+-keeppackagenames kotlin.sequences.**

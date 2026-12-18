@@ -11,6 +11,7 @@ interface PdfRepository {
     fun getSavedFolders(): Flow<List<PdfFolder>>
     fun searchDocuments(query: String): Flow<List<PdfDocument>>
     suspend fun importSinglePdf(uri: Uri): PdfDocument?
+    suspend fun registerDocument(document: PdfDocument): PdfDocument
     fun scanFolder(treeUri: Uri): Flow<Pair<Int, String>>
     suspend fun rescanSavedFolder(folderUri: Uri): Int
     suspend fun getDocumentMetadata(uri: String): PdfDocument?

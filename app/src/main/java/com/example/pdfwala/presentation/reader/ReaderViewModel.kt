@@ -347,7 +347,8 @@ class ReaderViewModel(
         _searchState.value = currentSearch.copy(
             isSearchActive = true,
             query = query,
-            isSearching = true
+            isSearching = true,
+            searchResult = null
         )
 
         activeSearchJob = viewModelScope.launch {

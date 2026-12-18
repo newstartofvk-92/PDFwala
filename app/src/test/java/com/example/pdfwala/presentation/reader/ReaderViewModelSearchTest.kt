@@ -255,8 +255,15 @@ class ReaderViewModelSearchTest {
 
         // Query sequence: slow_A -> B -> slow_A
         customViewModel.onSearchQueryChanged(context, "slow_A")
+        assertNull(customViewModel.searchState.value.searchResult)
         customViewModel.onSearchQueryChanged(context, "B")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("B", customViewModel.searchState.value.searchResult?.query)
+
+        // Changing query again immediately clears previous "B" matches while slow_A runs
         customViewModel.onSearchQueryChanged(context, "slow_A")
+        assertNull(customViewModel.searchState.value.searchResult)
+        assertTrue(customViewModel.searchState.value.isSearching)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals("slow_A", customViewModel.searchState.value.query)

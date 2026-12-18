@@ -29,20 +29,26 @@ fun PDFwalaEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
+            text = "📄",
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+        )
+        Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
+        Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(MaterialTheme.spacing.small))
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         if (actionButton != null) {
-            Spacer(modifier = Modifier.height(MaterialTheme.spacing.default))
+            Spacer(modifier = Modifier.height(MaterialTheme.spacing.large))
             actionButton()
         }
     }

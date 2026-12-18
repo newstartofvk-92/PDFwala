@@ -9,18 +9,18 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.pdfwala"
+        applicationId = "in.niyammitra.pdfwala"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     fun resolveBuildConfigOrEnv(name: String): String? =
-        (project.findProperty(name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+        providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
 
     val testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
     val testBannerAdUnitId = "ca-app-pub-3940256099942544/6300978111"
@@ -31,22 +31,31 @@ android {
     val releaseAdMobAppId = resolveBuildConfigOrEnv("PDFWALA_ADMOB_APP_ID")
     val releaseBannerAdUnitId = resolveBuildConfigOrEnv("PDFWALA_ADMOB_BANNER_UNIT_ID")
 
-    val releaseKeystorePath = resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PATH")
-    val releaseKeystorePassword = resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = resolveBuildConfigOrEnv("PDFWALA_KEY_ALIAS")
-    val releaseKeyPassword = resolveBuildConfigOrEnv("PDFWALA_KEY_PASSWORD")
+    val releaseKeystorePath =
+        resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PATH")
+            ?: resolveBuildConfigOrEnv("android.injected.signing.store.file")
+    val releaseKeystoreFile = releaseKeystorePath?.let { rootProject.file(it) }
+    val releaseKeystorePassword =
+        resolveBuildConfigOrEnv("PDFWALA_KEYSTORE_PASSWORD")
+            ?: resolveBuildConfigOrEnv("android.injected.signing.store.password")
+    val releaseKeyAlias =
+        resolveBuildConfigOrEnv("PDFWALA_KEY_ALIAS")
+            ?: resolveBuildConfigOrEnv("android.injected.signing.key.alias")
+    val releaseKeyPassword =
+        resolveBuildConfigOrEnv("PDFWALA_KEY_PASSWORD")
+            ?: resolveBuildConfigOrEnv("android.injected.signing.key.password")
 
     val hasCompleteReleaseSigning =
-        !releaseKeystorePath.isNullOrEmpty() &&
+        releaseKeystoreFile != null &&
+            releaseKeystoreFile.isFile &&
             !releaseKeystorePassword.isNullOrEmpty() &&
             !releaseKeyAlias.isNullOrEmpty() &&
-            !releaseKeyPassword.isNullOrEmpty() &&
-            file(releaseKeystorePath).isFile
+            !releaseKeyPassword.isNullOrEmpty()
 
     signingConfigs {
         if (hasCompleteReleaseSigning) {
             create("release") {
-                storeFile = file(releaseKeystorePath)
+                storeFile = releaseKeystoreFile
                 storePassword = releaseKeystorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -83,6 +92,7 @@ android {
             }
         }
         debug {
+            applicationIdSuffix = ".debug"
             isMinifyEnabled = false
             isShrinkResources = false
             manifestPlaceholders["admobAppId"] = testAdMobAppId
@@ -119,7 +129,7 @@ android {
 
             if (releaseKeystorePath.isNullOrEmpty()) {
                 missingOrInvalid += "PDFWALA_KEYSTORE_PATH is not set"
-            } else if (!file(releaseKeystorePath).isFile) {
+            } else if (releaseKeystoreFile == null || !releaseKeystoreFile.isFile) {
                 missingOrInvalid += "PDFWALA_KEYSTORE_PATH does not point to an existing keystore file"
             }
             if (releaseKeystorePassword.isNullOrEmpty()) {
@@ -134,7 +144,7 @@ android {
 
             if (missingOrInvalid.isNotEmpty()) {
                 throw GradleException(
-                    "Release build blocked: production AdMob IDs and release signing must be configured via external Gradle properties or environment variables (no fallback to test IDs or debug signing):\n" +
+                    "Release build blocked: production AdMob IDs and release signing must be configured via external Gradle properties, environment variables, or Android Studio's Generate Signed App Bundle / APK wizard (no fallback to test IDs or debug signing):\n" +
                         missingOrInvalid.joinToString(separator = "\n") { " - $it" }
                 )
             }
@@ -143,6 +153,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -157,6 +171,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation("androidx.compose.material:material-icons-core")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -172,6 +187,7 @@ dependencies {
     implementation(libs.androidx.pdf.compose)
     implementation(libs.androidx.pdf.document.service)
     implementation(libs.play.services.ads)
+    implementation(libs.play.services.mlkit.document.scanner)
     implementation(libs.user.messaging.platform)
 
     testImplementation(libs.junit)
