@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,7 +61,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.pdf.ExperimentalPdfApi
 import androidx.pdf.PdfDocument as AndroidXPdfDocument
 import androidx.pdf.PdfPoint
@@ -71,6 +75,8 @@ import com.example.pdfwala.domain.model.PdfBookmark
 import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaEmptyState
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
+import com.example.pdfwala.presentation.common.PdfShareErrorDialog
+import com.example.pdfwala.presentation.common.launchPdfShareChooser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -96,7 +102,18 @@ fun ReaderScreen(
     val isBookmarked by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
     val showBookmarksSheet by viewModel.showBookmarksSheet.collectAsStateWithLifecycle()
     val documentBookmarks by viewModel.documentBookmarks.collectAsStateWithLifecycle()
+    val shareError by viewModel.shareError.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(viewModel, lifecycleOwner, context) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.shareLaunchEvents.collect { chooserIntent ->
+                val outcome = launchPdfShareChooser(context, chooserIntent)
+                viewModel.onShareLaunchOutcome(outcome)
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -152,6 +169,13 @@ fun ReaderScreen(
                                 Icon(
                                     imageVector = Icons.Default.Search,
                                     contentDescription = "Search",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = { viewModel.shareCurrentDocument(context) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "Share PDF",
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -226,6 +250,22 @@ fun ReaderScreen(
                 }
             }
         }
+    }
+
+    shareError?.let { error ->
+        PdfShareErrorDialog(
+            error = error,
+            onDismiss = viewModel::dismissShareError,
+            onReselectDocument = if (error.canReselectDocument) {
+                {
+                    viewModel.closeReader()
+                    onNavigateBack()
+                }
+            } else {
+                null
+            },
+            reselectLabel = "Back to Library"
+        )
     }
 }
 

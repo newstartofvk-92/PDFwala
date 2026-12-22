@@ -13,6 +13,8 @@ import com.example.pdfwala.data.repository.PdfRepositoryImpl
 import com.example.pdfwala.data.repository.ThemePreferencesRepositoryImpl
 import com.example.pdfwala.data.scanner.DocumentScannerClient
 import com.example.pdfwala.data.scanner.MlKitDocumentScannerClient
+import com.example.pdfwala.data.sharing.AndroidPdfShareGateway
+import com.example.pdfwala.data.sharing.PdfShareGateway
 import com.example.pdfwala.data.storage.LocalScannedPdfStore
 import com.example.pdfwala.data.storage.SafDocumentScanner
 import com.example.pdfwala.data.storage.ScannedPdfStore
@@ -20,6 +22,7 @@ import com.example.pdfwala.domain.repository.AppSettingsRepository
 import com.example.pdfwala.domain.repository.BookmarkRepository
 import com.example.pdfwala.domain.repository.PdfRepository
 import com.example.pdfwala.domain.usecase.SaveScannedDocumentUseCase
+import com.example.pdfwala.domain.usecase.SharePdfUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +37,8 @@ interface AppContainer {
     val scannedPdfStore: ScannedPdfStore
     val documentScannerClient: DocumentScannerClient
     val saveScannedDocumentUseCase: SaveScannedDocumentUseCase
+    val pdfShareGateway: PdfShareGateway
+    val sharePdfUseCase: SharePdfUseCase
     val applicationScope: CoroutineScope
 }
 
@@ -82,6 +87,14 @@ class DefaultAppContainer(private val context: Context) : AppContainer {
             scannedPdfStore = scannedPdfStore,
             pdfRepository = pdfRepository
         )
+    }
+
+    override val pdfShareGateway: PdfShareGateway by lazy {
+        AndroidPdfShareGateway(context.applicationContext)
+    }
+
+    override val sharePdfUseCase: SharePdfUseCase by lazy {
+        SharePdfUseCase(shareGateway = pdfShareGateway)
     }
 
     override val adConsentController: AdConsentController by lazy {

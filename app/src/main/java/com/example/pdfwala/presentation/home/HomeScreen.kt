@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,10 +49,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.pdfwala.R
 import com.example.pdfwala.presentation.common.PDFwalaButton
 import com.example.pdfwala.presentation.common.PDFwalaEmptyState
@@ -59,6 +64,8 @@ import com.example.pdfwala.presentation.common.PDFwalaSearchField
 import com.example.pdfwala.presentation.common.PDFwalaTopBar
 import com.example.pdfwala.presentation.common.PdfDocumentCard
 import com.example.pdfwala.presentation.common.PdfFolderCard
+import com.example.pdfwala.presentation.common.PdfShareErrorDialog
+import com.example.pdfwala.presentation.common.launchPdfShareChooser
 import com.example.pdfwala.presentation.theme.spacing
 import kotlinx.coroutines.launch
 
@@ -72,13 +79,25 @@ fun HomeScreen(
     isScannerBusy: Boolean = false
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val shareError by viewModel.shareError.collectAsStateWithLifecycle()
     var selectedInfoDocumentUri by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
+    }
+
+    LaunchedEffect(viewModel, lifecycleOwner, context) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.shareLaunchEvents.collect { chooserIntent ->
+                val outcome = launchPdfShareChooser(context, chooserIntent)
+                viewModel.onShareLaunchOutcome(outcome)
+            }
+        }
     }
 
     val selectedInfoDocument = selectedInfoDocumentUri?.let { uri ->
@@ -377,6 +396,7 @@ fun HomeScreen(
                                             document = doc,
                                             onClick = { onNavigateToReader(doc.uri) },
                                             onInfoClick = { selectedInfoDocumentUri = doc.uri },
+                                            onShareClick = { viewModel.shareDocument(context, doc) },
                                             modifier = Modifier.width(260.dp)
                                         )
                                     }
@@ -401,7 +421,8 @@ fun HomeScreen(
                             PdfDocumentCard(
                                 document = doc,
                                 onClick = { onNavigateToReader(doc.uri) },
-                                onInfoClick = { selectedInfoDocumentUri = doc.uri }
+                                onInfoClick = { selectedInfoDocumentUri = doc.uri },
+                                onShareClick = { viewModel.shareDocument(context, doc) }
                             )
                         }
                     }
@@ -418,7 +439,24 @@ fun HomeScreen(
                 selectedInfoDocumentUri = null
                 onNavigateToReader(uri)
             },
+            onShareDocument = {
+                selectedInfoDocumentUri = null
+                viewModel.shareDocument(context, selectedInfoDocument)
+            },
             onDismiss = { selectedInfoDocumentUri = null }
+        )
+    }
+
+    shareError?.let { error ->
+        PdfShareErrorDialog(
+            error = error,
+            onDismiss = viewModel::dismissShareError,
+            onReselectDocument = if (error.canReselectDocument) {
+                { filePickerLauncher.launch(arrayOf("application/pdf")) }
+            } else {
+                null
+            },
+            reselectLabel = "Select PDF"
         )
     }
 }

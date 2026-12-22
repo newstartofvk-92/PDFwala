@@ -68,12 +68,16 @@ fun NavGraph(
         composable(Screen.HOME) {
             val context = LocalContext.current
             val homeViewModel: HomeViewModel = viewModel(
-                factory = HomeViewModel.factory(appContainer.pdfRepository)
+                factory = HomeViewModel.factory(
+                    pdfRepository = appContainer.pdfRepository,
+                    sharePdfUseCase = appContainer.sharePdfUseCase
+                )
             )
             val scannerViewModel: DocumentScannerViewModel = viewModel(
                 factory = DocumentScannerViewModel.factory(
                     scannerClient = appContainer.documentScannerClient,
-                    saveScannedDocumentUseCase = appContainer.saveScannedDocumentUseCase
+                    saveScannedDocumentUseCase = appContainer.saveScannedDocumentUseCase,
+                    sharePdfUseCase = appContainer.sharePdfUseCase
                 )
             )
             val scannerUiState by scannerViewModel.uiState.collectAsStateWithLifecycle()
@@ -127,7 +131,8 @@ fun NavGraph(
                 factory = ReaderViewModel.factory(
                     pdfRepository = appContainer.pdfRepository,
                     bookmarkRepository = appContainer.bookmarkRepository,
-                    applicationScope = appContainer.applicationScope
+                    applicationScope = appContainer.applicationScope,
+                    sharePdfUseCase = appContainer.sharePdfUseCase
                 )
             )
             LaunchedEffect(documentUri) {

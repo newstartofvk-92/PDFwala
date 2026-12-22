@@ -1,6 +1,7 @@
 package com.example.pdfwala.presentation.reader
 
 import android.content.Context
+import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -10,6 +11,8 @@ import com.example.pdfwala.data.reader.PdfBoxSearchEngine
 import com.example.pdfwala.data.reader.PdfDocumentLoader
 import com.example.pdfwala.data.reader.PdfSearchEngine
 import com.example.pdfwala.data.reader.SandboxedPdfDocumentLoader
+import com.example.pdfwala.data.sharing.AndroidPdfShareGateway
+import com.example.pdfwala.data.sharing.PdfShareFailureReason
 import com.example.pdfwala.domain.model.PdfBookmark
 import com.example.pdfwala.domain.model.PdfSearchResult
 import com.example.pdfwala.domain.repository.BookmarkRepository
@@ -22,6 +25,10 @@ import com.example.pdfwala.domain.usecase.ReaderOpenResult
 import com.example.pdfwala.domain.usecase.RemoveBookmarkUseCase
 import com.example.pdfwala.domain.usecase.SaveReadingPageUseCase
 import com.example.pdfwala.domain.usecase.SearchPdfTextUseCase
+import com.example.pdfwala.domain.usecase.SharePdfResult
+import com.example.pdfwala.domain.usecase.SharePdfUseCase
+import com.example.pdfwala.presentation.common.ShareErrorUiState
+import com.example.pdfwala.presentation.common.ShareLaunchOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +36,8 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +48,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -54,7 +64,8 @@ class ReaderViewModel(
     private val removeBookmarkUseCase: RemoveBookmarkUseCase? = null,
     private val getBookmarksForDocumentUseCase: GetBookmarksForDocumentUseCase? = null,
     private val searchPdfTextUseCase: SearchPdfTextUseCase = SearchPdfTextUseCase(PdfBoxSearchEngine()),
-    private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val sharePdfUseCase: SharePdfUseCase? = null
 ) : ViewModel() {
 
     private data class DocumentSession(
@@ -83,6 +94,12 @@ class ReaderViewModel(
     private val _showBookmarksSheet = MutableStateFlow(false)
     val showBookmarksSheet: StateFlow<Boolean> = _showBookmarksSheet.asStateFlow()
 
+    private val _shareError = MutableStateFlow<ShareErrorUiState?>(null)
+    val shareError: StateFlow<ShareErrorUiState?> = _shareError.asStateFlow()
+
+    private val _shareLaunchEvents = Channel<Intent>(Channel.BUFFERED)
+    val shareLaunchEvents: Flow<Intent> = _shareLaunchEvents.receiveAsFlow()
+
     private val _activeDocumentUri = MutableStateFlow<String?>(null)
     val activeDocumentUri: String?
         get() = _activeDocumentUri.value
@@ -90,6 +107,8 @@ class ReaderViewModel(
     private var pageSaveJob: Job? = null
     private var activeSearchJob: Job? = null
     private var activeOpenJob: Job? = null
+    private var shareJob: Job? = null
+    private var fallbackShareUseCase: SharePdfUseCase? = null
     private var searchSessionId: Long = 0L
     private var latestOpenRequestId: Long = 0L
     private var nextSessionId: Long = 0L
@@ -419,6 +438,64 @@ class ReaderViewModel(
         }
     }
 
+    fun shareCurrentDocument(context: Context) {
+        if (shareJob?.isActive == true) {
+            return
+        }
+        val readyState = _uiState.value as? ReaderUiState.Ready
+        if (readyState == null) {
+            _shareError.value = ShareErrorUiState(
+                message = "No PDF document is currently open to share.",
+                reason = PdfShareFailureReason.INVALID_URI
+            )
+            return
+        }
+
+        val document = readyState.document
+        val useCase = resolveShareUseCase(context)
+        shareJob = viewModelScope.launch {
+            try {
+                when (val result = useCase(document.uri, document.filename)) {
+                    is SharePdfResult.Ready -> {
+                        _shareLaunchEvents.send(result.chooserIntent)
+                    }
+                    is SharePdfResult.DuplicateSuppressed -> Unit
+                    is SharePdfResult.Error -> {
+                        _shareError.value = ShareErrorUiState(
+                            message = result.message,
+                            reason = result.reason,
+                            canReselectDocument = result.canReselectDocument
+                        )
+                    }
+                }
+            } finally {
+                shareJob = null
+            }
+        }
+    }
+
+    fun onShareLaunchOutcome(outcome: ShareLaunchOutcome) {
+        if (outcome is ShareLaunchOutcome.Failed) {
+            (sharePdfUseCase ?: fallbackShareUseCase)?.resetLaunchGuard()
+            _shareError.value = ShareErrorUiState(
+                message = outcome.message,
+                reason = outcome.reason,
+                canReselectDocument = false
+            )
+        }
+    }
+
+    fun dismissShareError() {
+        _shareError.value = null
+    }
+
+    private fun resolveShareUseCase(context: Context): SharePdfUseCase {
+        sharePdfUseCase?.let { return it }
+        return fallbackShareUseCase ?: SharePdfUseCase(
+            shareGateway = AndroidPdfShareGateway(context.applicationContext)
+        ).also { fallbackShareUseCase = it }
+    }
+
     fun closeReader() {
         latestOpenRequestId++
         isReaderClosed = true
@@ -430,6 +507,7 @@ class ReaderViewModel(
         activeSearchJob = null
         _searchState.value = ReaderSearchState()
         _showBookmarksSheet.value = false
+        _shareError.value = null
 
         performFinalSaveAndCleanup(closePendingSessionsNow = false)
     }
@@ -514,7 +592,8 @@ class ReaderViewModel(
             bookmarkRepository: BookmarkRepository? = null,
             pdfDocumentLoader: PdfDocumentLoader = SandboxedPdfDocumentLoader(),
             searchEngine: PdfSearchEngine = PdfBoxSearchEngine(),
-            applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            sharePdfUseCase: SharePdfUseCase? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -526,7 +605,8 @@ class ReaderViewModel(
                     removeBookmarkUseCase = bookmarkRepository?.let { RemoveBookmarkUseCase(it) },
                     getBookmarksForDocumentUseCase = bookmarkRepository?.let { GetBookmarksForDocumentUseCase(it) },
                     searchPdfTextUseCase = SearchPdfTextUseCase(searchEngine),
-                    applicationScope = applicationScope
+                    applicationScope = applicationScope,
+                    sharePdfUseCase = sharePdfUseCase
                 ) as T
             }
         }

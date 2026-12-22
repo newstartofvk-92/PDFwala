@@ -1,6 +1,7 @@
 package com.example.pdfwala.presentation.scanner
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
@@ -14,11 +15,17 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.pdfwala.data.scanner.DocumentScannerClient
 import com.example.pdfwala.data.scanner.ScannerActivityResult
 import com.example.pdfwala.data.scanner.ScannerPrepareResult
+import com.example.pdfwala.data.sharing.AndroidPdfShareGateway
+import com.example.pdfwala.data.sharing.PdfShareFailureReason
 import com.example.pdfwala.data.storage.StagedPdfFile
 import com.example.pdfwala.data.storage.StoredPdfFile
 import com.example.pdfwala.domain.model.PdfDocument
 import com.example.pdfwala.domain.usecase.SaveScannedDocumentUseCase
 import com.example.pdfwala.domain.usecase.SaveScannedPdfResult
+import com.example.pdfwala.domain.usecase.SharePdfResult
+import com.example.pdfwala.domain.usecase.SharePdfUseCase
+import com.example.pdfwala.presentation.common.ShareErrorUiState
+import com.example.pdfwala.presentation.common.ShareLaunchOutcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -62,7 +69,8 @@ class DocumentScannerViewModel(
     private val scannerClient: DocumentScannerClient,
     private val saveScannedDocumentUseCase: SaveScannedDocumentUseCase,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val missingResultResetDelayMs: Long = DEFAULT_MISSING_RESULT_RESET_DELAY_MS
+    private val missingResultResetDelayMs: Long = DEFAULT_MISSING_RESULT_RESET_DELAY_MS,
+    private val sharePdfUseCase: SharePdfUseCase? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<DocumentScannerUiState>(DocumentScannerUiState.Idle)
@@ -70,6 +78,12 @@ class DocumentScannerViewModel(
 
     private val _launchIntentEvents = Channel<IntentSender>(Channel.BUFFERED)
     val launchIntentEvents: Flow<IntentSender> = _launchIntentEvents.receiveAsFlow()
+
+    private val _shareLaunchEvents = Channel<Intent>(Channel.BUFFERED)
+    val shareLaunchEvents: Flow<Intent> = _shareLaunchEvents.receiveAsFlow()
+
+    private val _shareError = MutableStateFlow<ShareErrorUiState?>(null)
+    val shareError: StateFlow<ShareErrorUiState?> = _shareError.asStateFlow()
 
     private var activeSourceUri: String? = null
     private var completedSourceUri: String?
@@ -80,6 +94,8 @@ class DocumentScannerViewModel(
 
     private var prepareJob: Job? = null
     private var missingResultResetJob: Job? = null
+    private var shareJob: Job? = null
+    private var fallbackShareUseCase: SharePdfUseCase? = null
     private var scannerUiBackgrounded: Boolean = false
 
     init {
@@ -271,7 +287,66 @@ class DocumentScannerViewModel(
         }
         savedStateHandle[KEY_SCANNING_IN_PROGRESS] = false
         scannerUiBackgrounded = false
+        _shareError.value = null
         _uiState.value = DocumentScannerUiState.Idle
+    }
+
+    fun shareSavedDocument(context: Context) {
+        if (shareJob?.isActive == true) {
+            return
+        }
+        val savedState = _uiState.value as? DocumentScannerUiState.Saved
+        if (savedState == null) {
+            _shareError.value = ShareErrorUiState(
+                message = "No saved scanned PDF is available to share.",
+                reason = PdfShareFailureReason.INVALID_URI
+            )
+            return
+        }
+
+        val document = savedState.document
+        val useCase = resolveShareUseCase(context)
+        shareJob = viewModelScope.launch {
+            try {
+                when (val result = useCase(document.uri, document.filename)) {
+                    is SharePdfResult.Ready -> {
+                        _shareLaunchEvents.send(result.chooserIntent)
+                    }
+                    is SharePdfResult.DuplicateSuppressed -> Unit
+                    is SharePdfResult.Error -> {
+                        _shareError.value = ShareErrorUiState(
+                            message = result.message,
+                            reason = result.reason,
+                            canReselectDocument = result.canReselectDocument
+                        )
+                    }
+                }
+            } finally {
+                shareJob = null
+            }
+        }
+    }
+
+    fun onShareLaunchOutcome(outcome: ShareLaunchOutcome) {
+        if (outcome is ShareLaunchOutcome.Failed) {
+            (sharePdfUseCase ?: fallbackShareUseCase)?.resetLaunchGuard()
+            _shareError.value = ShareErrorUiState(
+                message = outcome.message,
+                reason = outcome.reason,
+                canReselectDocument = false
+            )
+        }
+    }
+
+    fun dismissShareError() {
+        _shareError.value = null
+    }
+
+    private fun resolveShareUseCase(context: Context): SharePdfUseCase {
+        sharePdfUseCase?.let { return it }
+        return fallbackShareUseCase ?: SharePdfUseCase(
+            shareGateway = AndroidPdfShareGateway(context.applicationContext)
+        ).also { fallbackShareUseCase = it }
     }
 
     private fun saveScannedPdf(
@@ -409,7 +484,8 @@ class DocumentScannerViewModel(
 
         fun factory(
             scannerClient: DocumentScannerClient,
-            saveScannedDocumentUseCase: SaveScannedDocumentUseCase
+            saveScannedDocumentUseCase: SaveScannedDocumentUseCase,
+            sharePdfUseCase: SharePdfUseCase? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(
@@ -419,7 +495,8 @@ class DocumentScannerViewModel(
                 return DocumentScannerViewModel(
                     scannerClient = scannerClient,
                     saveScannedDocumentUseCase = saveScannedDocumentUseCase,
-                    savedStateHandle = extras.createSavedStateHandle()
+                    savedStateHandle = extras.createSavedStateHandle(),
+                    sharePdfUseCase = sharePdfUseCase
                 ) as T
             }
 
@@ -427,7 +504,8 @@ class DocumentScannerViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return DocumentScannerViewModel(
                     scannerClient = scannerClient,
-                    saveScannedDocumentUseCase = saveScannedDocumentUseCase
+                    saveScannedDocumentUseCase = saveScannedDocumentUseCase,
+                    sharePdfUseCase = sharePdfUseCase
                 ) as T
             }
         }

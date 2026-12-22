@@ -17,11 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.pdfwala.presentation.common.DocumentInfoFormatter
 import com.example.pdfwala.presentation.common.PDFwalaButton
+import com.example.pdfwala.presentation.common.PdfShareErrorDialog
+import com.example.pdfwala.presentation.common.launchPdfShareChooser
 import com.example.pdfwala.presentation.theme.spacing
 
 @Composable
@@ -51,6 +55,7 @@ fun DocumentScannerHost(
     onOpenDocument: (String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val shareError by viewModel.shareError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -98,6 +103,15 @@ fun DocumentScannerHost(
                         viewModel.onScannerLaunchFailed(t)
                     }
                 }
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel, lifecycleOwner, context) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.shareLaunchEvents.collect { chooserIntent ->
+                val outcome = launchPdfShareChooser(context, chooserIntent)
+                viewModel.onShareLaunchOutcome(outcome)
             }
         }
     }
@@ -223,6 +237,18 @@ fun DocumentScannerHost(
                                 )
                             }
                         }
+                        OutlinedButton(
+                            onClick = { viewModel.shareSavedDocument(context) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Share PDF")
+                        }
                     }
                 },
                 confirmButton = {
@@ -321,6 +347,13 @@ fun DocumentScannerHost(
                 }
             )
         }
+    }
+
+    shareError?.let { error ->
+        PdfShareErrorDialog(
+            error = error,
+            onDismiss = viewModel::dismissShareError
+        )
     }
 }
 
